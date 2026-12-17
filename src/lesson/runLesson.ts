@@ -1,0 +1,115 @@
+import { FRIEND_MEMORY_DAYS, FRIEND_MEMORY_MAX_NOTES, FRIEND_MIN_USER_TURNS, MIN_USER_TURNS } from '../config';
+import { checkLevelUp, levelIndex } from '../curriculum/progress';
+import { dueMistakes, reviewMistake, scheduleNew } from '../curriculum/srs';
+import { completeTopic, nextTopic } from '../curriculum/topics';
+import {
+  addLesson, getProfile, listLessons, listMistakes, putMistakes, saveProfile,
+} from '../storage/db';
+import type {
+  Evaluation, EvaluatedMistake, Lesson, Level, Mistake, SessionKind, Topic, TranscriptTurn,
+} from '../types';
+
+export type PreparedLesson =
+  | { kind: 'placement' }
+  | { kind: 'lesson'; level: Level; topic: Topic; warmup: Mistake[] };
+
+export interface PreparedFriend {
+  kind: 'friend'; level: Level; memoryNotes: { at: string; note: string }[];
+}
+
+export type Evaluate = (t: TranscriptTurn[], level: Level | null, kind: SessionKind) => Promise<Evaluation | null>;
+
+export async function prepareLesson(now: Date): Promise<PreparedLesson> {
+  const p = await getProfile();
+  if (!p.level) return { kind: 'placement' };
+  return { kind: 'lesson', level: p.level, topic: nextTopic(p), warmup: dueMistakes(await listMistakes(), now) };
+}
+
+export async function prepareFriend(now: Date): Promise<PreparedFriend> {
+  const p = await getProfile();
+  const since = new Date(now.getTime() - FRIEND_MEMORY_DAYS * 86_400_000).toISOString();
+  const notes = (await listLessons())
+    .filter((l) => l.kind === 'friend' && l.counted && l.evaluation?.memoryNoteEn && l.startedAt >= since)
+    .slice(0, FRIEND_MEMORY_MAX_NOTES) // listLessons en yeniden başlar
+    .reverse()
+    .map((l) => ({ at: l.startedAt, note: l.evaluation!.memoryNoteEn! }));
+  return { kind: 'friend', level: p.level ?? 'A1', memoryNotes: notes };
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Değerlendirmedeki hata, ısınmadaki eski hatanın tekrarı mı? */
+function isRepeat(old: Mistake, e: EvaluatedMistake): boolean {
+  if (old.type !== e.type) return false;
+  const a = norm(old.said); const b = norm(e.said);
+  return a === b || (a.length > 3 && b.includes(a)) || (b.length > 3 && a.includes(b));
+}
+
+const newId = () =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+export async function finishLesson(args: {
+  kind: SessionKind; level: Level | null; topic?: Topic; warmup: Mistake[];
+  transcript: TranscriptTurn[]; startedAt: string; endedAt: string; evaluate: Evaluate; now?: Date;
+}): Promise<Lesson> {
+  const now = args.now ?? new Date();
+  const userTurns = args.transcript.filter((t) => t.role === 'user').length;
+  const minTurns = args.kind === 'friend' ? FRIEND_MIN_USER_TURNS : MIN_USER_TURNS;
+  const lesson: Lesson = {
+    id: newId(), kind: args.kind, topicId: args.topic?.id, level: args.level,
+    startedAt: args.startedAt, endedAt: args.endedAt, transcript: args.transcript,
+    evaluation: null, counted: userTurns >= minTurns,
+  };
+  if (!lesson.counted) {
+    await addLesson(lesson);
+    return lesson;
+  }
+
+  lesson.evaluation = await args.evaluate(args.transcript, args.level, args.kind);
+  const ev = lesson.evaluation;
+  let p = await getProfile();
+
+  if (ev) {
+    // Isınma hatalarını gözden geçir; tekrarlananlar başa döner, yeni olarak eklenmez.
+    const reviewed = args.warmup.map((m) => reviewMistake(m, !ev.mistakes.some((e) => isRepeat(m, e)), now));
+    const fresh = ev.mistakes
+      .filter((e) => !args.warmup.some((m) => isRepeat(m, e)))
+      .map((e) => scheduleNew(e, now, lesson.id));
+    await putMistakes([...reviewed, ...fresh]);
+  }
+
+  if (args.kind === 'placement') {
+    if (ev) p = { ...p, level: ev.estimatedLevel, levelSince: now.toISOString() };
+  } else if (args.kind === 'lesson') {
+    p = completeTopic(p);
+  }
+
+  await addLesson(lesson);
+
+  if (args.kind === 'lesson' && ev) {
+    const up = checkLevelUp(p, await listLessons());
+    if (up) p = { ...p, pendingLevelUp: up };
+  }
+  await saveProfile(p);
+  return lesson;
+}
+
+export async function acceptLevelUp(now = new Date()): Promise<void> {
+  const p = await getProfile();
+  if (!p.pendingLevelUp) return;
+  await saveProfile({ ...p, level: p.pendingLevelUp, levelSince: now.toISOString(), pendingLevelUp: null });
+}
+
+export async function declineLevelUp(): Promise<void> {
+  const p = await getProfile();
+  await saveProfile({ ...p, pendingLevelUp: null });
+}
+
+/** Seviye belirleme sonrası yalnızca bir alt veya bir üst seviyeye geçişe izin verir. */
+export async function overridePlacement(level: Level): Promise<void> {
+  const p = await getProfile();
+  if (!p.level || Math.abs(levelIndex(level) - levelIndex(p.level)) > 1) {
+    throw new Error('Yalnızca bir alt veya bir üst seviye seçilebilir.');
+  }
+  await saveProfile({ ...p, level });
+}
