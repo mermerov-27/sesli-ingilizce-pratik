@@ -1,0 +1,65 @@
+import { evaluateTranscript, parseEvaluation, buildEvaluationPrompt } from '../../src/assess/evaluate';
+import type { TranscriptTurn } from '../../src/types';
+
+const turns: TranscriptTurn[] = [
+  { role: 'model', text: 'Hi! What did you do yesterday?', at: 0 },
+  { role: 'user', text: 'I go to cinema yesterday.', at: 1 },
+];
+const valid = {
+  scores: { range: 2, accuracy: 1.5, fluency: 2, interaction: 2.5, coherence: 2 },
+  estimatedLevel: 'A2',
+  mistakes: [{ said: 'I go to cinema yesterday', correct: 'I went to the cinema yesterday', natural: 'I went to the movies yesterday', type: 'tense' }],
+  top3: [0], newWords: ['sinema → cinema'], summaryTr: 'İyi gidiyorsun.',
+};
+
+test('valid response is parsed', async () => {
+  const ev = await evaluateTranscript(turns, 'A2', 'lesson', async () => JSON.stringify(valid));
+  expect(ev?.estimatedLevel).toBe('A2');
+  expect(ev?.mistakes[0].type).toBe('tense');
+});
+
+test('invalid json then valid json → retries once and returns evaluation', async () => {
+  const gen = vi.fn().mockResolvedValueOnce('not json').mockResolvedValueOnce(JSON.stringify(valid));
+  const ev = await evaluateTranscript(turns, 'A2', 'lesson', gen);
+  expect(ev).not.toBeNull();
+  expect(gen).toHaveBeenCalledTimes(2);
+});
+
+test('invalid twice → returns null', async () => {
+  const gen = vi.fn().mockResolvedValue('{"scores":{}}');
+  expect(await evaluateTranscript(turns, 'A2', 'lesson', gen)).toBeNull();
+  expect(gen).toHaveBeenCalledTimes(2);
+});
+
+test('generate throwing twice → returns null', async () => {
+  const gen = vi.fn().mockRejectedValue(new Error('quota'));
+  expect(await evaluateTranscript(turns, 'A2', 'lesson', gen)).toBeNull();
+});
+
+test('score out of range is rejected', () => {
+  expect(() => parseEvaluation(JSON.stringify({ ...valid, scores: { ...valid.scores, accuracy: 7 } }))).toThrow();
+});
+
+test('top3 index out of range is rejected', () => {
+  expect(() => parseEvaluation(JSON.stringify({ ...valid, top3: [3] }))).toThrow();
+});
+
+test('unknown mistake type is mapped to other', () => {
+  const ev = parseEvaluation(JSON.stringify({ ...valid, mistakes: [{ ...valid.mistakes[0], type: 'spelling' }] }));
+  expect(ev.mistakes[0].type).toBe('other');
+});
+
+test('buildEvaluationPrompt includes the transcript and level', () => {
+  const p = buildEvaluationPrompt(turns, 'A2', 'lesson');
+  expect(p).toContain('A2');
+  expect(p).toContain('I go to cinema yesterday.');
+});
+
+test('friend evaluation prompt asks for memoryNoteEn; lesson prompt does not', () => {
+  expect(buildEvaluationPrompt(turns, 'A2', 'friend')).toContain('memoryNoteEn');
+  expect(buildEvaluationPrompt(turns, 'A2', 'lesson')).not.toContain('memoryNoteEn');
+});
+
+test('memoryNoteEn is kept when present', () => {
+  expect(parseEvaluation(JSON.stringify({ ...valid, memoryNoteEn: 'Ömer had lunch.' })).memoryNoteEn).toBe('Ömer had lunch.');
+});
