@@ -1,0 +1,54 @@
+import type { Lesson, Mistake, MistakeType, Profile } from '../types';
+import { h, mount } from './dom';
+import { MISTAKE_TR } from './labels';
+
+export interface ProgressDeps {
+  profile: Profile; lessons: Lesson[]; mistakes: Mistake[];
+  onExport(): Promise<string>; onImport(text: string): Promise<void>; navigate(hash: string): void;
+}
+
+const dateTr = (iso: string) => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
+
+export function renderProgress(root: HTMLElement, d: ProgressDeps): void {
+  const counted = d.lessons.filter((l) => l.counted);
+  const levels = counted.filter((l) => l.evaluation && l.kind !== 'friend')
+    .map((l) => `${dateTr(l.startedAt)}: ${l.kind === 'placement' ? 'Seviye belirleme' : 'Ders'} → ${l.evaluation!.estimatedLevel}`);
+  const byType = new Map<MistakeType, number>();
+  for (const m of d.mistakes) byType.set(m.type, (byType.get(m.type) ?? 0) + 1);
+  const top = [...byType.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const status = h('p', { class: 'hint' });
+  const file = h('input', { type: 'file', accept: 'application/json', class: 'hidden' });
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    try {
+      await d.onImport(await f.text());
+      status.textContent = 'Yedek geri yüklendi.';
+    } catch (e) {
+      status.textContent = e instanceof Error ? e.message : 'Yedek yüklenemedi.';
+    }
+  });
+  const exportBtn = h('button', {
+    class: 'secondary',
+    onclick: async () => {
+      const blob = new Blob([await d.onExport()], { type: 'application/json' });
+      const a = h('a', { href: URL.createObjectURL(blob), download: `sesli-ingilizce-yedek-${new Date().toISOString().slice(0, 10)}.json` });
+      a.click();
+      URL.revokeObjectURL(a.href);
+    },
+  }, 'Dışa aktar');
+  mount(root,
+    h('header', { class: 'top' }, h('button', { class: 'link', onclick: () => d.navigate('#/') }, '← Geri'), h('h1', {}, 'İlerleme')),
+    h('section', { class: 'card' },
+      h('p', {}, 'Şu anki seviyen: ', h('strong', {}, d.profile.level ?? 'henüz belirlenmedi')),
+      h('p', {}, `Toplam ${counted.filter((l) => l.kind === 'lesson').length} ders, ${counted.filter((l) => l.kind === 'friend').length} arkadaş sohbeti.`)),
+    h('section', { class: 'card' }, h('h3', {}, 'Seviye geçmişi'),
+      levels.length ? h('ul', {}, ...levels.slice(0, 15).map((t) => h('li', {}, t))) : h('p', {}, 'Henüz yok.')),
+    h('section', { class: 'card' }, h('h3', {}, 'En sık hata türlerin'),
+      top.length ? h('ul', {}, ...top.map(([t, n]) => h('li', {}, `${MISTAKE_TR[t]}: ${n}`))) : h('p', {}, 'Henüz yok.')),
+    h('section', { class: 'card' }, h('h3', {}, 'Yedekleme'),
+      h('p', { class: 'hint' }, 'Verilerin yalnızca bu telefonda. Ara sıra yedek almanı öneririm.'),
+      h('div', { class: 'row' }, exportBtn, h('button', { class: 'secondary', onclick: () => file.click() }, 'İçe aktar')),
+      file, status),
+  );
+}

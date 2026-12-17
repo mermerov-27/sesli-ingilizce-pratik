@@ -76,6 +76,15 @@ export async function setApiKey(k: string): Promise<void> {
   await (await db()).put('kv', k, 'apiKey');
 }
 
+export async function getLiveModel(): Promise<string | null> {
+  const m = (await (await db()).get('kv', 'liveModel')) as string | undefined;
+  return m ?? null;
+}
+
+export async function setLiveModel(m: string): Promise<void> {
+  await (await db()).put('kv', m, 'liveModel');
+}
+
 export async function exportAll(): Promise<string> {
   const data = {
     version: EXPORT_VERSION,
@@ -126,9 +135,11 @@ export async function importAll(json: string): Promise<void> {
   const tx = (await db()).transaction(stores, 'readwrite');
   const kv = tx.objectStore('kv');
   const apiKey = await kv.get('apiKey');
+  const liveModel = await kv.get('liveModel');
   await Promise.all([kv.clear(), tx.objectStore('lessons').clear(), tx.objectStore('mistakes').clear()]);
   await kv.put(profile, 'profile');
   if (apiKey !== undefined) await kv.put(apiKey, 'apiKey');
+  if (liveModel !== undefined) await kv.put(liveModel, 'liveModel');
   for (const l of lessons) await tx.objectStore('lessons').put(l);
   for (const m of mistakes) await tx.objectStore('mistakes').put(m);
   await tx.done;

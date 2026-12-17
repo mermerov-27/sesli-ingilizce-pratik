@@ -81,3 +81,11 @@ test('importAll keeps the api key', async () => {
   await importAll(json);
   expect(await getApiKey()).toBe('test-key');
 });
+
+test('live model setting round-trips and survives import', async () => {
+  const { getLiveModel, setLiveModel } = await import('../../src/storage/db');
+  expect(await getLiveModel()).toBeNull();
+  await setLiveModel('gemini-x-native-audio');
+  await importAll(await exportAll());
+  expect(await getLiveModel()).toBe('gemini-x-native-audio');
+});
