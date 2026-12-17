@@ -89,3 +89,17 @@ test('live model setting round-trips and survives import', async () => {
   await importAll(await exportAll());
   expect(await getLiveModel()).toBe('gemini-x-native-audio');
 });
+
+test('importAll rejects lessons with a malformed evaluation', async () => {
+  await addLesson(makeLesson());
+  const json = JSON.parse(await exportAll());
+  json.lessons[0].evaluation = {};
+  await expect(importAll(JSON.stringify(json))).rejects.toThrow(ImportError);
+  expect((await listLessons())[0].evaluation).toBeNull();
+});
+
+test('importAll rejects unknown lesson kinds and non-numeric topic indexes', async () => {
+  const json = JSON.parse(await exportAll());
+  await expect(importAll(JSON.stringify({ ...json, lessons: [{ ...makeLesson(), kind: 'quiz' }] }))).rejects.toThrow(ImportError);
+  await expect(importAll(JSON.stringify({ ...json, profile: { ...json.profile, topicIndex: { A1: 'x', A2: 0, B1: 0, B2: 0 } } }))).rejects.toThrow(ImportError);
+});

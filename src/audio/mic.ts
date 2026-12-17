@@ -1,4 +1,4 @@
-export type MicErrorKind = 'denied' | 'not_found' | 'unknown';
+export type MicErrorKind = 'denied' | 'not_found' | 'busy' | 'unknown';
 
 export class MicError extends Error {
   constructor(public kind: MicErrorKind, message: string = kind) {
@@ -20,6 +20,7 @@ function mapError(e: unknown): MicError {
   const name = e instanceof DOMException || e instanceof Error ? e.name : '';
   if (name === 'NotAllowedError' || name === 'SecurityError') return new MicError('denied');
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return new MicError('not_found');
+  if (name === 'NotReadableError' || name === 'AbortError') return new MicError('busy');
   return new MicError('unknown', String(e));
 }
 
@@ -34,19 +35,30 @@ export async function startMic(onChunk: (pcm16: ArrayBuffer) => void): Promise<{
   } catch (e) {
     throw mapError(e);
   }
-  const ctx = new AudioContext({ sampleRate: 16000 });
-  await ctx.audioWorklet.addModule(new URL('worklets/pcm-capture.js', document.baseURI).href);
-  const src = ctx.createMediaStreamSource(stream);
-  const node = new AudioWorkletNode(ctx, 'pcm-capture');
-  node.port.onmessage = (ev: MessageEvent<Float32Array>) => onChunk(floatTo16BitPCM(ev.data));
-  src.connect(node);
+  let ctx: AudioContext | null = null;
+  let src: MediaStreamAudioSourceNode;
+  let node: AudioWorkletNode;
+  try {
+    ctx = new AudioContext({ sampleRate: 16000 });
+    await ctx.audioWorklet.addModule(new URL('worklets/pcm-capture.js', document.baseURI).href);
+    src = ctx.createMediaStreamSource(stream);
+    node = new AudioWorkletNode(ctx, 'pcm-capture');
+    node.port.onmessage = (ev: MessageEvent<Float32Array>) => onChunk(floatTo16BitPCM(ev.data));
+    src.connect(node);
+    await ctx.resume();
+  } catch (e) {
+    stream.getTracks().forEach((t) => t.stop());
+    void ctx?.close().catch(() => {});
+    throw new MicError('unknown', String(e));
+  }
+  const audioCtx = ctx;
   return {
     stop() {
       node.port.onmessage = null;
       src.disconnect();
       node.disconnect();
       stream.getTracks().forEach((t) => t.stop());
-      void ctx.close();
+      void audioCtx.close();
     },
   };
 }

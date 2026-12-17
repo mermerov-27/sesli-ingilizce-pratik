@@ -1,6 +1,6 @@
 import { openDB, type IDBPDatabase } from 'idb';
 import type { Lesson, Mistake, Profile } from '../types';
-import { LEVELS } from '../types';
+import { CRITERIA, LEVELS } from '../types';
 
 const DB_NAME = 'sesli-ingilizce';
 const DB_VERSION = 1;
@@ -103,12 +103,25 @@ function validProfile(p: unknown): p is Profile {
   return isObj(p)
     && (p.level === null || LEVELS.includes(p.level as never))
     && isObj(p.topicIndex)
+    && LEVELS.every((l) => typeof (p.topicIndex as Record<string, unknown>)[l] === 'number')
     && Array.isArray(p.skipped);
 }
 
+function validEvaluation(e: unknown): boolean {
+  if (e === null) return true;
+  return isObj(e) && isObj(e.scores)
+    && CRITERIA.every((c) => typeof (e.scores as Record<string, unknown>)[c] === 'number')
+    && LEVELS.includes(e.estimatedLevel as never)
+    && Array.isArray(e.mistakes) && Array.isArray(e.top3) && Array.isArray(e.newWords)
+    && isStr(e.summaryTr);
+}
+
 function validLesson(l: unknown): l is Lesson {
-  return isObj(l) && isStr(l.id) && isStr(l.kind) && isStr(l.startedAt)
-    && Array.isArray(l.transcript) && typeof l.counted === 'boolean';
+  return isObj(l) && isStr(l.id) && ['placement', 'lesson', 'friend'].includes(l.kind as string)
+    && isStr(l.startedAt) && isStr(l.endedAt)
+    && Array.isArray(l.transcript)
+    && l.transcript.every((t) => isObj(t) && (t.role === 'user' || t.role === 'model') && isStr(t.text))
+    && typeof l.counted === 'boolean' && validEvaluation(l.evaluation);
 }
 
 function validMistake(m: unknown): m is Mistake {

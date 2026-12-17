@@ -16,14 +16,27 @@ export interface LessonController {
 export interface LessonDeps {
   kind: SessionKind; title: string;
   start(): Promise<LessonController>;
-  navigate(hash: string): void;
+  /** replace=true: geçmişe yeni kayıt eklemeden git (geri tuşu dersi yeniden başlatmasın). */
+  navigate(hash: string, replace?: boolean): void;
 }
 
 const WRAP_TIMEOUT_MS = 30_000;
 
-export function renderLesson(root: HTMLElement, d: LessonDeps): void {
+interface WakeLockSentinelLike { release(): Promise<void> }
+
+async function requestWakeLock(): Promise<WakeLockSentinelLike | null> {
+  try {
+    const wl = (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<WakeLockSentinelLike> } }).wakeLock;
+    return wl ? await wl.request('screen') : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Ders ekranını çizer; dönen fonksiyon ekrandan çıkarken oturumu kapatır. */
+export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
   const isFriend = d.kind === 'friend';
-  const status = h('p', { class: 'status' }, 'Bağlanıyor…');
+  const status = h('p', { class: 'status' });
   const orb = h('div', { class: 'orb idle' });
   const timer = h('p', { class: 'timer' });
   const captions = h('ul', { class: 'captions hidden' });
@@ -35,39 +48,51 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): void {
     },
   }, 'Altyazıyı aç');
   const actions = h('div', { class: 'actions' });
-  mount(root, h('section', { class: 'lesson' }, h('h2', {}, d.title), orb, status, !isFriend && timer, actions, capToggle, captions));
 
   let ctrl: LessonController | null = null;
+  let disposed = false;
   let ending = false;
   let wrapping = false;
-  const t0 = Date.now();
+  let speaker: 'user' | 'model' | 'idle' = 'idle';
+  let idlesToSkip = 0;
+  let modelSpokeAfterWrap = false;
+  let t0 = 0;
   let tick: ReturnType<typeof setInterval> | null = null;
   let wrapTimer: ReturnType<typeof setTimeout> | null = null;
+  let wakeLock: WakeLockSentinelLike | null = null;
 
   const stopTimers = () => {
     if (tick) clearInterval(tick);
     if (wrapTimer) clearTimeout(wrapTimer);
     tick = null; wrapTimer = null;
   };
+  const releaseWakeLock = () => { void wakeLock?.release().catch(() => {}); wakeLock = null; };
+  const onVisible = async () => {
+    if (document.visibilityState === 'visible' && ctrl && !ending && !disposed && !wakeLock) wakeLock = await requestWakeLock();
+  };
 
   const finish = async () => {
     if (ending || !ctrl) return;
     ending = true;
     stopTimers();
+    releaseWakeLock();
     status.textContent = 'Kaydediliyor ve değerlendiriliyor…';
     mount(actions);
     try {
       const id = await ctrl.end();
-      d.navigate(`#/summary/${id}`);
+      if (!disposed) d.navigate(`#/summary/${id}`, true);
     } catch (e) {
+      if (disposed) return;
       status.textContent = errorMessageTr(e);
-      mount(actions, h('button', { class: 'primary', onclick: () => d.navigate('#/') }, 'Ana ekrana dön'));
+      mount(actions, h('button', { class: 'primary', onclick: () => d.navigate('#/', true) }, 'Ana ekrana dön'));
     }
   };
 
   const wrapUp = () => {
     if (!ctrl || wrapping || ending) return;
     wrapping = true;
+    // Tutor o an konuşuyorsa, o sıranın bitişi kapanış sayılmaz.
+    idlesToSkip = speaker === 'model' ? 1 : 0;
     ctrl.wrapUp();
     status.textContent = 'Kapanış yapılıyor…';
     mount(actions, h('button', { class: 'secondary', onclick: () => void finish() }, 'Hemen bitir'));
@@ -78,33 +103,45 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): void {
     status.textContent = errorMessageTr(e);
     orb.className = 'orb error';
     mount(actions,
-      retry && h('button', { class: 'primary', onclick: () => renderLesson(root, d) }, 'Tekrar dene'),
-      h('button', { class: 'secondary', onclick: () => d.navigate('#/') }, 'Ana ekrana dön'));
+      retry && h('button', { class: 'primary', onclick: begin }, 'Tekrar dene'),
+      h('button', { class: 'secondary', onclick: () => d.navigate('#/', true) }, 'Ana ekrana dön'));
   };
 
-  d.start().then((c) => {
+  function attach(c: LessonController): void {
     ctrl = c;
-    let modelSpokeAfterWrap = false;
+    t0 = Date.now();
+    void requestWakeLock().then((w) => {
+      if (disposed || ending) void w?.release().catch(() => {});
+      else wakeLock = w;
+    });
     c.onSpeaker = (who) => {
+      speaker = who;
       orb.className = `orb ${who}`;
       if (!ending && !wrapping) status.textContent = who === 'user' ? 'Seni dinliyor…' : who === 'model' ? 'Konuşuyor…' : 'Senin sıran';
-      if (wrapping && who === 'model') modelSpokeAfterWrap = true;
-      if (wrapping && who === 'idle' && modelSpokeAfterWrap) void finish();
+      if (!wrapping) return;
+      if (who === 'idle') {
+        if (idlesToSkip > 0) { idlesToSkip--; modelSpokeAfterWrap = false; return; }
+        if (modelSpokeAfterWrap) void finish();
+      } else if (who === 'model' && idlesToSkip === 0) {
+        modelSpokeAfterWrap = true;
+      }
     };
     c.onTurn = (t) => captions.append(h('li', { class: t.role }, t.text));
     c.onError = (e) => {
       if (ending) return;
       ending = true;
       stopTimers();
+      releaseWakeLock();
       showError(e, false);
       // Konuşulanlar kaybolmasın: kaydet ve (yeterliyse) değerlendir.
       c.end().then((id) => {
+        if (disposed) return;
         mount(actions,
-          h('button', { class: 'primary', onclick: () => d.navigate(`#/summary/${id}`) }, 'Özete git'),
-          h('button', { class: 'secondary', onclick: () => d.navigate('#/') }, 'Ana ekrana dön'));
+          h('button', { class: 'primary', onclick: () => d.navigate(`#/summary/${id}`, true) }, 'Özete git'),
+          h('button', { class: 'secondary', onclick: () => d.navigate('#/', true) }, 'Ana ekrana dön'));
       }, () => {});
     };
-    status.textContent = 'Senin sıran';
+    status.textContent = 'Dinliyor…';
     mount(actions, h('button', { class: 'danger', onclick: () => (isFriend ? void finish() : wrapUp()) }, isFriend ? 'Bitir' : 'Dersi bitir'));
     tick = setInterval(() => {
       const ms = Date.now() - t0;
@@ -115,5 +152,34 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): void {
         else wrapUp();
       }
     }, 1000);
-  }, (e) => showError(e, true));
+  }
+
+  function begin(): void {
+    status.textContent = 'Bağlanıyor…';
+    orb.className = 'orb idle';
+    mount(actions);
+    d.start().then((c) => {
+      if (disposed) { void c.end().catch(() => {}); return; }
+      attach(c);
+    }, (e) => { if (!disposed) showError(e, true); });
+  }
+
+  status.textContent = isFriend
+    ? 'Hazır olduğunda başla. Arkadaşın seni selamlayacak.'
+    : 'Hazır olduğunda başla. Sesli konuşacağız, mikrofon izni istenebilir.';
+  mount(actions, h('button', { class: 'primary big', onclick: begin }, 'Başla'));
+  mount(root, h('section', { class: 'lesson' }, h('h2', {}, d.title), orb, status, !isFriend && timer, actions, capToggle, captions));
+  document.addEventListener('visibilitychange', onVisible);
+
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    document.removeEventListener('visibilitychange', onVisible);
+    stopTimers();
+    releaseWakeLock();
+    if (ctrl && !ending) {
+      ending = true;
+      void ctrl.end().catch(() => {});
+    }
+  };
 }

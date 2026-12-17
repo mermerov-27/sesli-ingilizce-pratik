@@ -1,10 +1,18 @@
 /** Gemini'den gelen 24 kHz PCM16 sesi sırayla çalar; interrupt ile hemen susar. */
 export function createPlayer(sampleRate = 24000): {
   play(pcm16: ArrayBuffer): void; interrupt(): void; close(): void; isPlaying(): boolean;
+  /** Sıradaki tüm ses bitince (veya hiç ses yoksa hemen) çözülür. */
+  whenDrained(): Promise<void>;
 } {
   const ctx = new AudioContext({ sampleRate });
   let nextAt = 0;
   const sources = new Set<AudioBufferSourceNode>();
+  let waiters: (() => void)[] = [];
+  const drained = () => {
+    if (sources.size > 0) return;
+    const w = waiters; waiters = [];
+    w.forEach((f) => f());
+  };
   return {
     play(pcm16) {
       const ints = new Int16Array(pcm16);
@@ -19,19 +27,21 @@ export function createPlayer(sampleRate = 24000): {
       src.start(nextAt);
       nextAt += buf.duration;
       sources.add(src);
-      src.onended = () => sources.delete(src);
+      src.onended = () => { sources.delete(src); drained(); };
       if (ctx.state === 'suspended') void ctx.resume();
     },
     interrupt() {
       sources.forEach((s) => { try { s.stop(); } catch { /* zaten durmuş */ } });
       sources.clear();
       nextAt = 0;
+      drained();
     },
     close() {
       this.interrupt();
       void ctx.close();
     },
     isPlaying: () => sources.size > 0,
+    whenDrained: () => (sources.size === 0 ? Promise.resolve() : new Promise<void>((r) => waiters.push(r))),
   };
 }
 

@@ -1,4 +1,4 @@
-import { LiveSession, type LiveConnectFn, type LiveConnectParams } from '../../src/live/session';
+import { LiveSession, LiveError, classifyClose, type LiveConnectFn, type LiveConnectParams } from '../../src/live/session';
 import { SILENCE_NUDGE_TEXT } from '../../src/curriculum/prompts';
 import type { LiveServerMessage } from '@google/genai';
 
@@ -7,14 +7,14 @@ class FakeConn {
   texts: string[] = [];
   closed = false;
   constructor(public params: LiveConnectParams) {}
-  sendRealtimeInput(p: unknown) { this.sent.push(p); }
-  sendClientContent(p: { turns: { parts: { text: string }[] }[] }) { this.texts.push(p.turns[0].parts[0].text); }
+  sendRealtimeInput(p: { text?: string }) { if (p.text) this.texts.push(p.text); else this.sent.push(p); }
+  sendClientContent(p: { turns: { parts: { text: string }[] }[] }) { this.texts.push(`cc:${p.turns[0].parts[0].text}`); }
   close() { this.closed = true; this.params.callbacks.onclose?.({ code: 1000, reason: '' } as CloseEvent); }
   msg(m: LiveServerMessage) { this.params.callbacks.onmessage(m); }
   drop(code = 1006, reason = '') { this.params.callbacks.onclose?.({ code, reason } as CloseEvent); }
 }
 
-function setup() {
+function setup(extra: Partial<ConstructorParameters<typeof LiveSession>[0]> = {}) {
   const conns: FakeConn[] = [];
   const connect: LiveConnectFn = async (params) => {
     const c = new FakeConn(params);
@@ -22,7 +22,7 @@ function setup() {
     params.callbacks.onopen?.();
     return c;
   };
-  const s = new LiveSession({ apiKey: 'k', systemPrompt: 'sys', connect });
+  const s = new LiveSession({ apiKey: 'k', systemPrompt: 'sys', connect, ...extra });
   return { s, conns };
 }
 
@@ -79,9 +79,9 @@ test('silence after model turn sends nudge after 8s, not before', async () => {
   const { s, conns } = setup();
   await s.start();
   conns[0].msg(modelSays('What do you do?')); conns[0].msg(turnDone);
-  vi.advanceTimersByTime(7900);
+  await vi.advanceTimersByTimeAsync(7900);
   expect(conns[0].texts).toEqual([]);
-  vi.advanceTimersByTime(200);
+  await vi.advanceTimersByTimeAsync(200);
   expect(conns[0].texts).toEqual([SILENCE_NUDGE_TEXT]);
 });
 
@@ -89,16 +89,16 @@ test('user speech cancels the silence nudge', async () => {
   const { s, conns } = setup();
   await s.start();
   conns[0].msg(modelSays('What do you do?')); conns[0].msg(turnDone);
-  vi.advanceTimersByTime(5000);
+  await vi.advanceTimersByTimeAsync(5000);
   conns[0].msg(userSays('I am'));
-  vi.advanceTimersByTime(10_000);
+  await vi.advanceTimersByTimeAsync(10_000);
   expect(conns[0].texts).toEqual([]);
 });
 
 test('at most 3 consecutive nudges', async () => {
   const { s, conns } = setup();
   await s.start();
-  for (let i = 0; i < 5; i++) { conns[0].msg(modelSays('Hm?')); conns[0].msg(turnDone); vi.advanceTimersByTime(8100); }
+  for (let i = 0; i < 5; i++) { conns[0].msg(modelSays('Hm?')); conns[0].msg(turnDone); await vi.advanceTimersByTimeAsync(8100); }
   expect(conns[0].texts).toHaveLength(3);
 });
 
@@ -146,4 +146,40 @@ test('end() closes without reporting an error', async () => {
   await s.end();
   expect(conns[0].closed).toBe(true);
   expect(onError).not.toHaveBeenCalled();
+});
+
+test('idle and the silence timer wait until playback has finished', async () => {
+  let release!: () => void;
+  const playing = new Promise<void>((r) => { release = r; });
+  const { s, conns } = setup({ waitForPlayback: () => playing });
+  const speakers: string[] = [];
+  s.onSpeaker = (w) => speakers.push(w);
+  await s.start();
+  conns[0].msg(modelSays('A long answer')); conns[0].msg(turnDone);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(speakers).not.toContain('idle');
+  expect(conns[0].texts).toEqual([]);
+  release();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(speakers).toContain('idle');
+  await vi.advanceTimersByTimeAsync(8100);
+  expect(conns[0].texts).toEqual([SILENCE_NUDGE_TEXT]);
+});
+
+test('sendText uses realtime text input', async () => {
+  const { s, conns } = setup();
+  await s.start();
+  s.sendText('hello');
+  expect(conns[0].texts).toEqual(['hello']);
+});
+
+test('model-not-found closes are classified as model errors', () => {
+  expect(classifyClose(1008, 'models/gemini-x is not found for API version v1beta')).toBe('model');
+  expect(classifyClose(1007, 'model does not support bidiGenerateContent')).toBe('model');
+});
+
+test('start() rejects with a model error when setup fails for the model', async () => {
+  const s = new LiveSession({ apiKey: 'k', systemPrompt: 'sys', connect: async () => { throw new Error('Live connection closed before setup completed (code 1008): models/x is not found'); } });
+  await expect(s.start()).rejects.toMatchObject({ kind: 'model' });
+  expect(LiveError).toBeDefined();
 });

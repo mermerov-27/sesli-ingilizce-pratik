@@ -15,11 +15,23 @@ import { renderSettings } from './ui/settings';
 import { renderSummary } from './ui/summary';
 
 const root = document.getElementById('app')!;
-const navigate = (hash: string) => { if (location.hash === hash) void route(); else location.hash = hash; };
+const navigate = (hash: string, replace = false) => {
+  if (location.hash === hash) void route();
+  else if (replace) { location.replace(hash); }
+  else location.hash = hash;
+};
+
+/** Ekrandan çıkarken çağrılır (ders ekranı mikrofonu ve oturumu kapatır). */
+let cleanup: (() => void) | null = null;
+let routeGen = 0;
 
 async function route(): Promise<void> {
+  cleanup?.();
+  cleanup = null;
+  const gen = ++routeGen;
   const hash = location.hash || '#/';
   const apiKey = await getApiKey();
+  if (gen !== routeGen) return; // bu arada başka bir ekrana geçildi
 
   if (hash === '#/settings') {
     renderSettings(root, {
@@ -54,10 +66,13 @@ async function route(): Promise<void> {
     const now = new Date();
     const prepared = hash === '#/friend' ? await prepareFriend(now) : await prepareLesson(now);
     const title = prepared.kind === 'friend' ? 'Arkadaşın' : prepared.kind === 'placement' ? 'Seviye belirleme' : prepared.topic.titleTr;
-    const liveModel = (await getLiveModel()) ?? undefined;
-    renderLesson(root, {
+    const liveModel = (await getLiveModel()) || undefined;
+    if (gen !== routeGen) return;
+    cleanup = renderLesson(root, {
       kind: prepared.kind, title, navigate,
-      start: () => createLessonController({ prepared, apiKey, deps: realDeps(apiKey, liveModel) }),
+      start: () => createLessonController({
+        prepared, apiKey, deps: realDeps(apiKey, liveModel, () => void setLiveModel('')),
+      }),
     });
     return;
   }
@@ -72,4 +87,5 @@ async function route(): Promise<void> {
 }
 
 window.addEventListener('hashchange', () => void route());
+window.addEventListener('pagehide', () => { cleanup?.(); cleanup = null; });
 void route();

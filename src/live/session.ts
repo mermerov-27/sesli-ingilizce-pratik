@@ -4,7 +4,7 @@ import { SILENCE_NUDGE_TEXT } from '../curriculum/prompts';
 import { arrayBufferToBase64, base64ToArrayBuffer } from '../audio/player';
 import type { TranscriptTurn } from '../types';
 
-export type LiveErrorKind = 'quota' | 'network' | 'auth' | 'unknown';
+export type LiveErrorKind = 'quota' | 'network' | 'auth' | 'model' | 'unknown';
 
 export class LiveError extends Error {
   constructor(public kind: LiveErrorKind, message: string = kind) {
@@ -32,7 +32,7 @@ export interface LiveConnectParams {
 }
 
 export interface LiveConnection {
-  sendRealtimeInput(p: { audio: { data: string; mimeType: string } }): void;
+  sendRealtimeInput(p: { audio?: { data: string; mimeType: string }; text?: string }): void;
   sendClientContent(p: { turns: { role: string; parts: { text: string }[] }[]; turnComplete: boolean }): void;
   close(): void;
 }
@@ -42,6 +42,7 @@ export type LiveConnectFn = (p: LiveConnectParams) => Promise<LiveConnection>;
 export function classifyClose(code: number, reason: string): LiveErrorKind | 'drop' {
   if (/quota|exceeded|billing|resource[_ ]exhausted|rate limit/i.test(reason)) return 'quota';
   if (/api[_ ]?key|permission|unauthori[sz]ed|unauthenticated/i.test(reason)) return 'auth';
+  if (/not found|not supported|does not support|unsupported model|invalid model/i.test(reason)) return 'model';
   if (code === 1007 || code === 1008) return 'unknown';
   return 'drop';
 }
@@ -72,9 +73,14 @@ export class LiveSession {
   private failed = false;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private nudges = 0;
+  private turnGen = 0;
   private readonly t0 = Date.now();
 
-  constructor(private opts: { apiKey: string; systemPrompt: string; connect?: LiveConnectFn; model?: string }) {
+  constructor(private opts: {
+    apiKey: string; systemPrompt: string; connect?: LiveConnectFn; model?: string;
+    /** Model sırasının sesi çalınırken bekler; 'idle' ve sessizlik sayacı çalma bitince başlar. */
+    waitForPlayback?: () => Promise<void>;
+  }) {
     this.connect = opts.connect ?? defaultConnect(opts.apiKey);
     this.model = opts.model ?? LIVE_MODEL;
   }
@@ -95,7 +101,7 @@ export class LiveSession {
   }
 
   sendText(text: string): void {
-    this.conn?.sendClientContent({ turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true });
+    this.conn?.sendRealtimeInput({ text });
   }
 
   async end(): Promise<TranscriptTurn[]> {
@@ -141,6 +147,7 @@ export class LiveSession {
     if (sc.inputTranscription?.text) {
       this.flushModel();
       this.clearSilence();
+      this.turnGen++;
       this.nudges = 0;
       this.userBuf += sc.inputTranscription.text;
       this.onSpeaker('user');
@@ -150,6 +157,7 @@ export class LiveSession {
       if (p.inlineData?.data) {
         this.flushUser();
         this.clearSilence();
+        this.turnGen++;
         this.onAudio(base64ToArrayBuffer(p.inlineData.data));
         this.onSpeaker('model');
       }
@@ -165,8 +173,12 @@ export class LiveSession {
     if (sc.turnComplete) {
       this.flushUser();
       this.flushModel();
-      this.onSpeaker('idle');
-      this.armSilence();
+      const gen = ++this.turnGen;
+      void (this.opts.waitForPlayback?.() ?? Promise.resolve()).then(() => {
+        if (gen !== this.turnGen || this.ending || this.failed) return; // bu arada yeni bir sıra başladı
+        this.onSpeaker('idle');
+        this.armSilence();
+      });
     }
   }
 

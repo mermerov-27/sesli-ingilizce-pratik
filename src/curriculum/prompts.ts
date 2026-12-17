@@ -5,7 +5,7 @@ export const SILENCE_NUDGE_TEXT =
   '(The learner has been silent for a while. Simplify your last question or offer two short options.)';
 export const WRAP_UP_TEXT =
   '(Wrap up now: say the 3 most important corrections briefly and kindly, then say goodbye.)';
-export const FRIEND_WRAP_UP_TEXT = '(The learner has to go now. Say a short, friendly goodbye.)';
+export const KICKOFF_TEXT = '(Start the conversation now.)';
 
 const LEVEL_STYLE: Record<Level, string> = {
   A1: 'The learner is a beginner (A1). Speak slowly and clearly. Use very short, simple sentences and the most common words. Ask one simple question at a time.',

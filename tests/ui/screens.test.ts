@@ -5,6 +5,7 @@ import { renderSettings } from '../../src/ui/settings';
 import { renderProgress } from '../../src/ui/progress';
 import { MicError } from '../../src/audio/mic';
 import { LiveError } from '../../src/live/session';
+import { errorMessageTr } from '../../src/ui/errors';
 import { defaultProfile } from '../../src/storage/db';
 import { TOPICS } from '../../src/curriculum/topics';
 import type { Evaluation } from '../../src/types';
@@ -118,6 +119,7 @@ function fakeController(): LessonController & { fire: { speaker(w: 'user' | 'mod
 test('lesson screen shows Turkish mic-denied message on MicError denied', async () => {
   const r = root();
   renderLesson(r, { kind: 'lesson', title: 'Yemek siparişi', start: () => Promise.reject(new MicError('denied')), navigate: vi.fn() });
+  click(r, 'Başla');
   await vi.waitFor(() => expect(r.textContent).toContain('Mikrofon izni gerekiyor'));
   expect(r.textContent).toContain('Tekrar dene');
 });
@@ -125,6 +127,7 @@ test('lesson screen shows Turkish mic-denied message on MicError denied', async 
 test('lesson screen shows quota message and saves the lesson on LiveError quota', async () => {
   const r = root(); const c = fakeController(); const navigate = vi.fn();
   renderLesson(r, { kind: 'lesson', title: 'X', start: async () => c, navigate });
+  click(r, 'Başla');
   await vi.waitFor(() => expect(r.textContent).toContain('Dersi bitir'));
   c.fire.error(new LiveError('quota'));
   await vi.waitFor(() => expect(r.textContent).toContain('ücretsiz limiti'));
@@ -134,21 +137,23 @@ test('lesson screen shows quota message and saves the lesson on LiveError quota'
 test('ending a lesson wraps up first, then ends after the closing turn', async () => {
   const r = root(); const c = fakeController(); const navigate = vi.fn();
   renderLesson(r, { kind: 'lesson', title: 'X', start: async () => c, navigate });
+  click(r, 'Başla');
   await vi.waitFor(() => expect(r.textContent).toContain('Dersi bitir'));
   click(r, 'Dersi bitir');
   expect(c.wrapUp).toHaveBeenCalled();
   expect(c.end).not.toHaveBeenCalled();
   c.fire.speaker('model'); c.fire.speaker('idle');
-  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('#/summary/lesson-1'));
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('#/summary/lesson-1', true));
 });
 
 test('ending a friend chat ends immediately without wrap-up corrections', async () => {
   const r = root(); const c = fakeController(); const navigate = vi.fn();
   renderLesson(r, { kind: 'friend', title: 'Arkadaşın', start: async () => c, navigate });
+  click(r, 'Başla');
   await vi.waitFor(() => expect(r.textContent).toContain('Bitir'));
   click(r, 'Bitir');
   expect(c.wrapUp).not.toHaveBeenCalled();
-  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('#/summary/lesson-1'));
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('#/summary/lesson-1', true));
 });
 
 test('settings never renders the key in plain text', () => {
@@ -175,4 +180,66 @@ test('progress shows level history, frequent mistake types and export/import', a
   expect(r.textContent).toMatch(/Zaman \(tense\).*2/);
   expect(r.textContent).toContain('Dışa aktar');
   expect(r.textContent).toContain('İçe aktar');
+});
+
+test('lesson does not connect until Başla is tapped', async () => {
+  const r = root(); const start = vi.fn(async () => fakeController());
+  renderLesson(r, { kind: 'lesson', title: 'X', start, navigate: vi.fn() });
+  await Promise.resolve();
+  expect(start).not.toHaveBeenCalled();
+  click(r, 'Başla');
+  expect(start).toHaveBeenCalledTimes(1);
+});
+
+test('wrap-up while the tutor is mid-turn waits for the closing turn', async () => {
+  const r = root(); const c = fakeController(); const navigate = vi.fn();
+  renderLesson(r, { kind: 'lesson', title: 'X', start: async () => c, navigate });
+  click(r, 'Başla');
+  await vi.waitFor(() => expect(r.textContent).toContain('Dersi bitir'));
+  c.fire.speaker('model');
+  click(r, 'Dersi bitir');
+  c.fire.speaker('model'); c.fire.speaker('idle'); // o anki sıranın sonu
+  await Promise.resolve();
+  expect(c.end).not.toHaveBeenCalled();
+  c.fire.speaker('model'); c.fire.speaker('idle'); // kapanış sırası
+  await vi.waitFor(() => expect(c.end).toHaveBeenCalled());
+});
+
+test('disposing the lesson screen ends the session without navigating', async () => {
+  const r = root(); const c = fakeController(); const navigate = vi.fn();
+  const dispose = renderLesson(r, { kind: 'lesson', title: 'X', start: async () => c, navigate });
+  click(r, 'Başla');
+  await vi.waitFor(() => expect(r.textContent).toContain('Dersi bitir'));
+  dispose();
+  expect(c.end).toHaveBeenCalled();
+  await Promise.resolve(); await Promise.resolve();
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+test('disposing before the session has started ends it once it starts', async () => {
+  const r = root(); const c = fakeController();
+  let resolve!: (c: LessonController) => void;
+  const dispose = renderLesson(r, { kind: 'lesson', title: 'X', start: () => new Promise((res) => { resolve = res; }), navigate: vi.fn() });
+  click(r, 'Başla');
+  dispose();
+  resolve(c);
+  await vi.waitFor(() => expect(c.end).toHaveBeenCalled());
+});
+
+test('screen wake lock is held during the lesson and released on dispose', async () => {
+  const release = vi.fn(async () => {});
+  const request = vi.fn(async () => ({ release }));
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+  const r = root(); const c = fakeController();
+  const dispose = renderLesson(r, { kind: 'lesson', title: 'X', start: async () => c, navigate: vi.fn() });
+  click(r, 'Başla');
+  await vi.waitFor(() => expect(request).toHaveBeenCalledWith('screen'));
+  dispose();
+  await vi.waitFor(() => expect(release).toHaveBeenCalled());
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined });
+});
+
+test('Turkish messages for model errors and a busy microphone', () => {
+  expect(errorMessageTr(new LiveError('model'))).toMatch(/ses modeli/);
+  expect(errorMessageTr(new MicError('busy'))).toMatch(/başka bir uygulama/);
 });
