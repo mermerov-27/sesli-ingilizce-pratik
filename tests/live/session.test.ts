@@ -1,0 +1,149 @@
+import { LiveSession, type LiveConnectFn, type LiveConnectParams } from '../../src/live/session';
+import { SILENCE_NUDGE_TEXT } from '../../src/curriculum/prompts';
+import type { LiveServerMessage } from '@google/genai';
+
+class FakeConn {
+  sent: unknown[] = [];
+  texts: string[] = [];
+  closed = false;
+  constructor(public params: LiveConnectParams) {}
+  sendRealtimeInput(p: unknown) { this.sent.push(p); }
+  sendClientContent(p: { turns: { parts: { text: string }[] }[] }) { this.texts.push(p.turns[0].parts[0].text); }
+  close() { this.closed = true; this.params.callbacks.onclose?.({ code: 1000, reason: '' } as CloseEvent); }
+  msg(m: LiveServerMessage) { this.params.callbacks.onmessage(m); }
+  drop(code = 1006, reason = '') { this.params.callbacks.onclose?.({ code, reason } as CloseEvent); }
+}
+
+function setup() {
+  const conns: FakeConn[] = [];
+  const connect: LiveConnectFn = async (params) => {
+    const c = new FakeConn(params);
+    conns.push(c);
+    params.callbacks.onopen?.();
+    return c;
+  };
+  const s = new LiveSession({ apiKey: 'k', systemPrompt: 'sys', connect });
+  return { s, conns };
+}
+
+const userSays = (text: string) => ({ serverContent: { inputTranscription: { text } } }) as LiveServerMessage;
+const modelSays = (text: string) => ({ serverContent: { outputTranscription: { text } } }) as LiveServerMessage;
+const turnDone = { serverContent: { turnComplete: true } } as LiveServerMessage;
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+test('connect passes system prompt and enables transcription and resumption', async () => {
+  const { s, conns } = setup();
+  await s.start();
+  const cfg = conns[0].params.config;
+  expect(cfg.systemInstruction).toBe('sys');
+  expect(cfg.inputAudioTranscription).toBeDefined();
+  expect(cfg.outputAudioTranscription).toBeDefined();
+  expect(cfg.sessionResumption).toBeDefined();
+});
+
+test('transcription events accumulate into user/model turns in order', async () => {
+  const { s, conns } = setup();
+  const turns: string[] = [];
+  s.onTurn = (t) => turns.push(`${t.role}:${t.text}`);
+  await s.start();
+  const c = conns[0];
+  c.msg(modelSays('Hi! ')); c.msg(modelSays('How are you?')); c.msg(turnDone);
+  c.msg(userSays('I am ')); c.msg(userSays('fine.'));
+  c.msg(modelSays('Great!')); c.msg(turnDone);
+  const all = await s.end();
+  expect(turns).toEqual(['model:Hi! How are you?', 'user:I am fine.', 'model:Great!']);
+  expect(all.map((t) => t.role)).toEqual(['model', 'user', 'model']);
+});
+
+test('audio chunks are forwarded as 16 kHz pcm', async () => {
+  const { s, conns } = setup();
+  await s.start();
+  s.sendAudio(new Int16Array([1, 2]).buffer);
+  expect(conns[0].sent[0]).toMatchObject({ audio: { mimeType: 'audio/pcm;rate=16000' } });
+});
+
+test('model audio is emitted and interruption is reported', async () => {
+  const { s, conns } = setup();
+  const audio = vi.fn(); const interrupted = vi.fn();
+  s.onAudio = audio; s.onInterrupted = interrupted;
+  await s.start();
+  conns[0].msg({ serverContent: { modelTurn: { parts: [{ inlineData: { data: btoa('ab'), mimeType: 'audio/pcm' } }] } } } as LiveServerMessage);
+  conns[0].msg({ serverContent: { interrupted: true } } as LiveServerMessage);
+  expect(audio).toHaveBeenCalledTimes(1);
+  expect(interrupted).toHaveBeenCalled();
+});
+
+test('silence after model turn sends nudge after 8s, not before', async () => {
+  const { s, conns } = setup();
+  await s.start();
+  conns[0].msg(modelSays('What do you do?')); conns[0].msg(turnDone);
+  vi.advanceTimersByTime(7900);
+  expect(conns[0].texts).toEqual([]);
+  vi.advanceTimersByTime(200);
+  expect(conns[0].texts).toEqual([SILENCE_NUDGE_TEXT]);
+});
+
+test('user speech cancels the silence nudge', async () => {
+  const { s, conns } = setup();
+  await s.start();
+  conns[0].msg(modelSays('What do you do?')); conns[0].msg(turnDone);
+  vi.advanceTimersByTime(5000);
+  conns[0].msg(userSays('I am'));
+  vi.advanceTimersByTime(10_000);
+  expect(conns[0].texts).toEqual([]);
+});
+
+test('at most 3 consecutive nudges', async () => {
+  const { s, conns } = setup();
+  await s.start();
+  for (let i = 0; i < 5; i++) { conns[0].msg(modelSays('Hm?')); conns[0].msg(turnDone); vi.advanceTimersByTime(8100); }
+  expect(conns[0].texts).toHaveLength(3);
+});
+
+test('quota close event maps to onError quota and end() still returns turns so far', async () => {
+  const { s, conns } = setup();
+  const errors: string[] = [];
+  s.onError = (e) => errors.push(e.kind);
+  await s.start();
+  conns[0].msg(modelSays('Hello')); conns[0].msg(turnDone); conns[0].msg(userSays('Hi there'));
+  conns[0].drop(1011, 'You exceeded your current quota');
+  expect(errors).toEqual(['quota']);
+  expect((await s.end()).map((t) => t.text)).toEqual(['Hello', 'Hi there']);
+});
+
+test('invalid api key maps to auth', async () => {
+  const { s, conns } = setup();
+  const errors: string[] = [];
+  s.onError = (e) => errors.push(e.kind);
+  await s.start();
+  conns[0].drop(1007, 'API key not valid. Please pass a valid API key.');
+  expect(errors).toEqual(['auth']);
+});
+
+test('drop triggers one reconnect with resumption handle; second drop → onError network', async () => {
+  const { s, conns } = setup();
+  const errors: string[] = [];
+  s.onError = (e) => errors.push(e.kind);
+  await s.start();
+  conns[0].msg({ sessionResumptionUpdate: { newHandle: 'h1', resumable: true } } as LiveServerMessage);
+  conns[0].drop();
+  await vi.runAllTimersAsync();
+  expect(conns).toHaveLength(2);
+  expect(conns[1].params.config.sessionResumption).toEqual({ handle: 'h1' });
+  conns[1].drop();
+  await vi.runAllTimersAsync();
+  expect(conns).toHaveLength(2);
+  expect(errors).toEqual(['network']);
+});
+
+test('end() closes without reporting an error', async () => {
+  const { s, conns } = setup();
+  const onError = vi.fn();
+  s.onError = onError;
+  await s.start();
+  await s.end();
+  expect(conns[0].closed).toBe(true);
+  expect(onError).not.toHaveBeenCalled();
+});
