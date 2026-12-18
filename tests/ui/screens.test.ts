@@ -333,3 +333,64 @@ describe('pause and hint', () => {
     expect(c.hint).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('level path and progress', () => {
+  const lp = {
+    level: 'A2' as const, next: 'B1' as const, lessonsDone: 3, lessonsNeeded: 5,
+    recentAvg: 2.4, target: 2.75, minEach: 2.5, ready: false,
+    criteria: { range: 2.2, accuracy: 2, fluency: 2.6, interaction: 2.8, coherence: 2.4 },
+  };
+
+  test('home shows the road to the next level and explains how to level up', () => {
+    const r = root();
+    renderHome(r, homeDeps({ levelPath: lp }));
+    expect(r.textContent).toContain("B1'e giden yol");
+    expect(r.textContent).toContain('3/5 ders');
+    expect(r.textContent).not.toContain('son 3 dersin ortalaması');
+    click(r, 'Nasıl seviye atlarım?');
+    expect(r.textContent).toContain('son 3 dersin ortalaması');
+  });
+
+  test('home at B2 says it is the top level', () => {
+    const r = root();
+    renderHome(r, homeDeps({ profile: { ...defaultProfile(), level: 'B2' }, levelPath: { ...lp, level: 'B2', next: null } }));
+    expect(r.textContent).toContain('en üst seviye');
+  });
+
+  test('progress shows skills, topics, mistake bank and a clickable lesson history', () => {
+    const r = root(); const navigate = vi.fn();
+    const now = new Date('2026-12-20T10:00:00Z');
+    renderProgress(r, {
+      profile: { ...defaultProfile(), level: 'A2' }, levelPath: lp, now,
+      lessons: [makeLesson({ id: 'x1', topicId: TOPICS.find((t) => t.level === 'A2')!.id, evaluation: ev })],
+      mistakes: [
+        makeMistake({ id: 'a', step: 0, dueAt: '2026-12-19T00:00:00Z' }),
+        makeMistake({ id: 'b', step: 1, dueAt: '2026-12-25T00:00:00Z' }),
+        makeMistake({ id: 'c', step: 4 }),
+      ],
+      onExport: vi.fn(), onImport: vi.fn(), navigate,
+    });
+    expect(r.textContent).toContain("B1'e giden yol");
+    expect(r.textContent).toContain('Akıcılık');
+    expect(r.textContent).toContain(TOPICS.find((t) => t.level === 'A2')!.titleTr);
+    expect(r.textContent).toMatch(/Tekrar bekleyen:\s*1/);
+    expect(r.textContent).toMatch(/Öğrenilen:\s*1/);
+    click(r, TOPICS.find((t) => t.level === 'A2')!.titleTr + ' ·');
+    expect(navigate).toHaveBeenCalledWith('#/summary/x1');
+  });
+
+  test('summary can show the whole conversation', () => {
+    const r = root();
+    renderSummary(r, { lesson: makeLesson({ evaluation: ev, transcript: [{ role: 'model', text: 'How was your weekend?', at: 0 }, { role: 'user', text: 'It was good', at: 1 }] }), navigate: vi.fn(), onOverride: vi.fn() });
+    expect(r.textContent).not.toContain('How was your weekend?');
+    click(r, 'Konuşmayı gör');
+    expect(r.textContent).toContain('How was your weekend?');
+    expect(r.textContent).toContain('It was good');
+  });
+
+  test('summary shows the road to the next level after a lesson', () => {
+    const r = root();
+    renderSummary(r, { lesson: makeLesson({ evaluation: ev }), levelPath: lp, navigate: vi.fn(), onOverride: vi.fn() });
+    expect(r.textContent).toContain("B1'e giden yol");
+  });
+});

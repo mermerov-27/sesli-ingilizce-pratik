@@ -1,10 +1,23 @@
-import type { Evaluation, Lesson, Level } from '../types';
+import type { LevelProgress } from '../curriculum/progress';
+import type { Evaluation, Lesson, Level, TranscriptTurn } from '../types';
+import { levelPathCard } from './levelPath';
 import { CRITERIA, LEVELS } from '../types';
 import { h, mount } from './dom';
 import { CRITERION_TR, scoreToLevel } from './labels';
 
 export interface SummaryDeps {
   lesson: Lesson; navigate(hash: string): void; onOverride(level: Level): void;
+  levelPath?: LevelProgress | null;
+}
+
+/** "Konuşmayı gör": tüm konuşma metni, isteyince açılır. */
+function transcriptCard(t: TranscriptTurn[]): HTMLElement {
+  const list = h('ul', { class: 'captions' });
+  const btn = h('button', {
+    class: 'link',
+    onclick: () => { mount(list, ...t.map((x) => h('li', { class: x.role }, x.text))); btn.remove(); },
+  }, 'Konuşmayı gör');
+  return h('section', { class: 'card' }, btn, list);
 }
 
 const correction = (m: Evaluation['mistakes'][number]) => h('li', { class: 'correction' },
@@ -37,14 +50,16 @@ export function renderSummary(root: HTMLElement, d: SummaryDeps): void {
     mount(root, h('section', { class: 'card' },
       h('h2', {}, 'Görüşürüz! 👋'),
       h('p', {}, ev ? 'Sohbetin kaydedildi. Hataların sonraki derslerin ısınmasında karşına çıkacak.' : 'Sohbetin kaydedildi.'),
-      ev && show, list, home(d)));
+      ev && show, list, home(d)),
+      lesson.transcript.length > 0 && transcriptCard(lesson.transcript));
     return;
   }
   if (!ev) {
     mount(root, h('section', { class: 'card' },
       h('h2', {}, 'Ders bitti'), h('p', {}, 'Değerlendirme yapılamadı, ders kaydedildi.'),
       lesson.evaluationError && h('p', { class: 'hint' }, `Teknik ayrıntı: ${lesson.evaluationError}`),
-      home(d)));
+      home(d)),
+      lesson.transcript.length > 0 && transcriptCard(lesson.transcript));
     return;
   }
   const top = ev.top3.map((i) => ev.mistakes[i]).filter(Boolean);
@@ -68,6 +83,8 @@ export function renderSummary(root: HTMLElement, d: SummaryDeps): void {
       h('h3', {}, 'Puanların'),
       h('ul', { class: 'scores' }, ...CRITERIA.map((c) =>
         h('li', {}, `${CRITERION_TR[c]}: `, h('strong', {}, scoreToLevel(ev.scores[c])))))),
+    !placement && d.levelPath && levelPathCard(d.levelPath),
+    lesson.transcript.length > 0 && transcriptCard(lesson.transcript),
     home(d),
   );
 }

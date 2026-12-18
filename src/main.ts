@@ -1,5 +1,5 @@
 import './ui/style.css';
-import { streakDays } from './curriculum/progress';
+import { levelProgress, streakDays } from './curriculum/progress';
 import { nextTopic, skipTopic } from './curriculum/topics';
 import { createLessonController, realDeps } from './lesson/controller';
 import { acceptLevelUp, declineLevelUp, overridePlacement, prepareFriend, prepareLesson } from './lesson/runLesson';
@@ -51,18 +51,20 @@ async function route(): Promise<void> {
     return;
   }
   if (hash === '#/progress') {
+    const profile = await getProfile(); const lessons = await listLessons();
     renderProgress(root, {
-      profile: await getProfile(), lessons: await listLessons(), mistakes: await listMistakes(),
+      profile, lessons, mistakes: await listMistakes(), levelPath: levelProgress(profile, lessons), now: new Date(),
       onExport: exportAll, onImport: async (t) => { await importAll(t); void route(); }, navigate,
     });
     return;
   }
   if (hash.startsWith('#/summary/')) {
     const id = decodeURIComponent(hash.slice('#/summary/'.length));
-    const lesson = (await listLessons()).find((l) => l.id === id);
+    const lessons = await listLessons();
+    const lesson = lessons.find((l) => l.id === id);
     if (!lesson) return navigate('#/');
     renderSummary(root, {
-      lesson, navigate,
+      lesson, navigate, levelPath: levelProgress(await getProfile(), lessons),
       onOverride: async (level) => { await overridePlacement(level); navigate('#/'); },
     });
     return;
@@ -82,9 +84,10 @@ async function route(): Promise<void> {
     return;
   }
   const profile = await getProfile();
+  const lessons = await listLessons();
   renderHome(root, {
     profile, hasApiKey: !!apiKey, todayTopic: profile.level ? nextTopic(profile) : undefined,
-    streak: streakDays(await listLessons(), new Date()), navigate,
+    streak: streakDays(lessons, new Date()), navigate, levelPath: levelProgress(profile, lessons),
     onSkip: async (id) => { await saveProfile(skipTopic(profile, id)); void route(); },
     onAcceptLevelUp: async () => { await acceptLevelUp(); void route(); },
     onDeclineLevelUp: async () => { await declineLevelUp(); void route(); },

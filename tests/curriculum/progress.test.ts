@@ -1,4 +1,4 @@
-import { checkLevelUp, overall, levelIndex, streakDays } from '../../src/curriculum/progress';
+import { checkLevelUp, overall, levelIndex, streakDays, levelProgress } from '../../src/curriculum/progress';
 import { defaultProfile } from '../../src/storage/db';
 import type { Evaluation, Lesson, Scores } from '../../src/types';
 import { makeLesson } from '../helpers/fixtures';
@@ -70,4 +70,35 @@ test('streakDays uses Istanbul local days', () => {
     makeLesson({ id: 'a', startedAt: '2026-12-16T22:30:00.000Z' }),
     makeLesson({ id: 'b', startedAt: '2026-12-16T20:00:00.000Z' }),
   ], now)).toBe(2);
+});
+
+describe('levelProgress', () => {
+  test('counts lessons at this level, averages the last three and names the next level', () => {
+    const lp = levelProgress(p, lessons([2, 2.5, 2.6, 2.9]))!;
+    expect(lp.next).toBe('B1');
+    expect(lp.lessonsDone).toBe(4);
+    expect(lp.lessonsNeeded).toBe(5);
+    expect(lp.recentAvg).toBeCloseTo((2.5 + 2.6 + 2.9) / 3);
+    expect(lp.target).toBe(2.75);
+    expect(lp.minEach).toBe(2.5);
+    expect(lp.ready).toBe(false);
+    expect(lp.criteria!.accuracy).toBeCloseTo((2.5 + 2.6 + 2.9) / 3);
+  });
+
+  test('ready matches checkLevelUp', () => {
+    const ls = lessons([2, 2, 2.8, 2.7, 2.9]);
+    expect(levelProgress(p, ls)!.ready).toBe(true);
+  });
+
+  test('with no lessons yet there is no average', () => {
+    const lp = levelProgress(p, [])!;
+    expect(lp.lessonsDone).toBe(0);
+    expect(lp.recentAvg).toBeNull();
+    expect(lp.criteria).toBeNull();
+  });
+
+  test('B2 has no next level; no level means no progress', () => {
+    expect(levelProgress({ ...p, level: 'B2' }, [])!.next).toBeNull();
+    expect(levelProgress(defaultProfile(), [])).toBeNull();
+  });
 });

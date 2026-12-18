@@ -1,13 +1,64 @@
+import type { LevelProgress } from '../curriculum/progress';
+import { LEARNED_STEP } from '../curriculum/srs';
+import { nextTopic, TOPICS, topicById } from '../curriculum/topics';
 import type { Lesson, Mistake, MistakeType, Profile } from '../types';
+import { CRITERIA } from '../types';
 import { h, mount } from './dom';
-import { MISTAKE_TR } from './labels';
+import { bar, levelPathCard } from './levelPath';
+import { CRITERION_TR, MISTAKE_TR, scoreToLevel } from './labels';
 
 export interface ProgressDeps {
   profile: Profile; lessons: Lesson[]; mistakes: Mistake[];
+  levelPath?: LevelProgress | null; now?: Date;
   onExport(): Promise<string>; onImport(text: string): Promise<void>; navigate(hash: string): void;
 }
 
 const dateTr = (iso: string) => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
+
+const lessonTitle = (l: Lesson) =>
+  l.kind === 'placement' ? 'Seviye belirleme' : l.kind === 'friend' ? 'Arkadaş sohbeti' : topicById(l.topicId)?.titleTr ?? 'Ders';
+
+function skillsCard(lp: LevelProgress): HTMLElement | null {
+  if (!lp.criteria) return null;
+  return h('section', { class: 'card' }, h('h3', {}, 'Becerilerin (son 3 ders)'),
+    ...CRITERIA.map((c) => h('div', { class: 'skill' },
+      h('p', { class: 'path-row' }, h('span', {}, CRITERION_TR[c]), h('strong', {}, scoreToLevel(lp.criteria![c]))),
+      bar((lp.criteria![c] - 1) / 4))));
+}
+
+function topicsCard(p: Profile, lessons: Lesson[]): HTMLElement | null {
+  if (!p.level) return null;
+  const done = new Set(lessons.filter((l) => l.kind === 'lesson' && l.counted).map((l) => l.topicId));
+  const next = nextTopic(p).id;
+  const list = TOPICS.filter((t) => t.level === p.level);
+  return h('section', { class: 'card' }, h('h3', {}, `${p.level} konuları`),
+    h('ul', { class: 'topics' }, ...list.map((t) => h('li', {},
+      done.has(t.id) ? '✓ ' : t.id === next ? '▶ ' : '○ ', t.titleTr,
+      t.id === next ? h('span', { class: 'hint' }, ' · sıradaki') : p.skipped.includes(t.id) ? h('span', { class: 'hint' }, ' · atlandı') : null))));
+}
+
+function mistakeBankCard(ms: Mistake[], now: Date): HTMLElement {
+  const t = now.toISOString();
+  const learned = ms.filter((m) => m.step >= LEARNED_STEP).length;
+  const due = ms.filter((m) => m.step < LEARNED_STEP && m.dueAt <= t).length;
+  const learning = ms.length - learned - due;
+  return h('section', { class: 'card' }, h('h3', {}, 'Hata bankası'),
+    h('p', { class: 'hint' }, 'Hataların derslerin başındaki ısınmada tekrar karşına çıkar; doğru söyledikçe aralar açılır.'),
+    h('ul', {},
+      h('li', {}, `Tekrar bekleyen: ${due}`),
+      h('li', {}, `Öğreniliyor: ${learning}`),
+      h('li', {}, `Öğrenilen: ${learned}`)));
+}
+
+function historyCard(lessons: Lesson[], navigate: (h: string) => void): HTMLElement {
+  const items = lessons.filter((l) => l.counted).slice(0, 20);
+  return h('section', { class: 'card' }, h('h3', {}, 'Geçmiş dersler'),
+    items.length
+      ? h('ul', { class: 'history' }, ...items.map((l) => h('li', {}, h('button', {
+        class: 'link', onclick: () => navigate(`#/summary/${encodeURIComponent(l.id)}`),
+      }, `${lessonTitle(l)} · ${dateTr(l.startedAt)}${l.evaluation && l.kind !== 'friend' ? ` · ${l.evaluation.estimatedLevel}` : ''}`))))
+      : h('p', {}, 'Henüz yok.'));
+}
 
 export function renderProgress(root: HTMLElement, d: ProgressDeps): void {
   const counted = d.lessons.filter((l) => l.counted);
@@ -42,6 +93,11 @@ export function renderProgress(root: HTMLElement, d: ProgressDeps): void {
     h('section', { class: 'card' },
       h('p', {}, 'Şu anki seviyen: ', h('strong', {}, d.profile.level ?? 'henüz belirlenmedi')),
       h('p', {}, `Toplam ${counted.filter((l) => l.kind === 'lesson').length} ders, ${counted.filter((l) => l.kind === 'friend').length} arkadaş sohbeti.`)),
+    d.levelPath && levelPathCard(d.levelPath),
+    d.levelPath && skillsCard(d.levelPath),
+    topicsCard(d.profile, d.lessons),
+    mistakeBankCard(d.mistakes, d.now ?? new Date()),
+    historyCard(d.lessons, d.navigate),
     h('section', { class: 'card' }, h('h3', {}, 'Seviye geçmişi'),
       levels.length ? h('ul', {}, ...levels.slice(0, 15).map((t) => h('li', {}, t))) : h('p', {}, 'Henüz yok.')),
     h('section', { class: 'card' }, h('h3', {}, 'En sık hata türlerin'),

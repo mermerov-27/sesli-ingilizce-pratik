@@ -45,3 +45,32 @@ export function streakDays(lessons: Lesson[], now: Date): number {
   while (days.has(day)) { n++; day = prevDay(day); }
   return n;
 }
+
+export interface LevelProgress {
+  level: Level; next: Level | null;
+  lessonsDone: number; lessonsNeeded: number;
+  /** Son 3 dersin genel ortalaması (1=A1 … 5=C1+). */
+  recentAvg: number | null; target: number; minEach: number;
+  /** Son 3 dersin beceri ortalamaları. */
+  criteria: Scores | null;
+  ready: boolean;
+}
+
+/** Bir sonraki seviyeye giden yol: ekranlarda gösterilir, kural checkLevelUp ile aynı. */
+export function levelProgress(p: Profile, lessons: Lesson[]): LevelProgress | null {
+  if (!p.level) return null;
+  const cur = levelIndex(p.level);
+  const ls = levelLessons(p, lessons);
+  const last = ls.slice(-3).map((l) => l.evaluation!.scores);
+  let criteria: Scores | null = null;
+  if (last.length) {
+    criteria = Object.fromEntries(CRITERIA.map((c) => [c, last.reduce((a, s) => a + s[c], 0) / last.length])) as Scores;
+  }
+  return {
+    level: p.level, next: p.level === 'B2' ? null : LEVELS[cur],
+    lessonsDone: ls.length, lessonsNeeded: MIN_LESSONS_AT_LEVEL,
+    recentAvg: last.length ? last.reduce((a, s) => a + overall(s), 0) / last.length : null,
+    target: cur + 0.75, minEach: cur + 0.5, criteria,
+    ready: checkLevelUp(p, lessons) !== null,
+  };
+}

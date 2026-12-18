@@ -1,0 +1,40 @@
+import type { LevelProgress } from '../curriculum/progress';
+import { h } from './dom';
+
+const bar = (fraction: number) => {
+  const f = Math.max(0, Math.min(1, fraction));
+  return h('div', { class: 'bar' }, h('div', { class: 'fill', style: `width:${Math.round(f * 100)}%` }));
+};
+
+const HOW_TR = (lp: LevelProgress) =>
+  `Her dersin sonunda konuşman 5 beceride puanlanır. Bu seviyede en az ${lp.lessonsNeeded} ders yaptığında ve `
+  + `son 3 dersin ortalaması hedefe ulaştığında sana ${lp.next}'e geçmeyi öneririm; sen onaylarsın. `
+  + 'Arkadaş sohbetleri seriye sayılır ama seviyeyi etkilemez. Hedefe yaklaşmak için: tam cümle kurmaya, '
+  + 'geçmiş zamanı doğru kullanmaya ve sorulara biraz uzun cevap vermeye çalış.';
+
+/** "B1'e giden yol" kartı: ders sayısı, puanın hedefe yakınlığı ve kısa açıklama. */
+export function levelPathCard(lp: LevelProgress): HTMLElement {
+  if (!lp.next) {
+    return h('section', { class: 'card' }, h('h3', {}, 'Seviye yolu'),
+      h('p', {}, `${lp.level}: uygulamadaki en üst seviyedesin. Derslerle pratik yapmaya devam et.`));
+  }
+  const base = lp.target - 0.75;
+  const scoreFrac = lp.recentAvg === null ? 0 : (lp.recentAvg - base) / 0.75;
+  const how = h('p', { class: 'hint' });
+  const howBtn = h('button', {
+    class: 'link',
+    onclick: () => { how.textContent = HOW_TR(lp); howBtn.remove(); },
+  }, 'Nasıl seviye atlarım?');
+  return h('section', { class: 'card' },
+    h('h3', {}, `${lp.next}'e giden yol`),
+    h('p', { class: 'path-row' }, h('span', {}, 'Ders'), h('strong', {}, `${Math.min(lp.lessonsDone, lp.lessonsNeeded)}/${lp.lessonsNeeded} ders`)),
+    bar(lp.lessonsDone / lp.lessonsNeeded),
+    h('p', { class: 'path-row' }, h('span', {}, 'Puanın hedefe yakınlığı'),
+      h('strong', {}, lp.recentAvg === null ? 'henüz ders yok' : `%${Math.round(Math.max(0, Math.min(1, scoreFrac)) * 100)}`)),
+    bar(scoreFrac),
+    lp.ready && h('p', {}, 'Hazırsın! Ana ekranda seviye atlamayı onaylayabilirsin.'),
+    howBtn, how,
+  );
+}
+
+export { bar };

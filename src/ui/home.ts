@@ -1,10 +1,13 @@
+import type { LevelProgress } from '../curriculum/progress';
 import type { Profile, Topic } from '../types';
+import { levelPathCard } from './levelPath';
 import { h, mount } from './dom';
 
 export interface HomeDeps {
   profile: Profile; hasApiKey: boolean; todayTopic?: Topic; streak: number;
   navigate(hash: string): void; onSkip(topicId: string): void;
   onAcceptLevelUp(): void; onDeclineLevelUp(): void;
+  levelPath?: LevelProgress | null;
 }
 
 export function renderHome(root: HTMLElement, d: HomeDeps): void {
@@ -48,5 +51,6 @@ export function renderHome(root: HTMLElement, d: HomeDeps): void {
       h('button', { class: 'friend big', onclick: () => d.navigate('#/friend') }, 'Arkadaşınla konuş'),
       h('p', { class: 'hint' }, 'Gün içinde ne yapıyorsan anlat; bir arkadaş gibi sohbet eder.'),
     ),
+    d.levelPath && levelPathCard(d.levelPath),
   );
 }
