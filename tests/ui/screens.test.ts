@@ -243,3 +243,12 @@ test('Turkish messages for model errors and a busy microphone', () => {
   expect(errorMessageTr(new LiveError('model'))).toMatch(/ses modeli/);
   expect(errorMessageTr(new MicError('busy'))).toMatch(/başka bir uygulama/);
 });
+
+test('lesson screen shows technical error details for diagnosis', async () => {
+  const r = root(); const c = fakeController();
+  renderLesson(r, { kind: 'lesson', title: 'X', start: async () => c, navigate: vi.fn() });
+  click(r, 'Başla');
+  await vi.waitFor(() => expect(r.textContent).toContain('Dersi bitir'));
+  c.fire.error(new LiveError('network', 'code 1011: Internal error occurred.'));
+  await vi.waitFor(() => expect(r.textContent).toContain('code 1011: Internal error occurred.'));
+});

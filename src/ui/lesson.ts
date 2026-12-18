@@ -48,6 +48,7 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
     },
   }, 'Altyazıyı aç');
   const actions = h('div', { class: 'actions' });
+  const detail = h('p', { class: 'hint detail' });
 
   let ctrl: LessonController | null = null;
   let disposed = false;
@@ -101,6 +102,8 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
 
   const showError = (e: unknown, retry: boolean) => {
     status.textContent = errorMessageTr(e);
+    const raw = e instanceof Error ? e.message : String(e);
+    if (raw && raw !== (e as { kind?: string }).kind) detail.textContent = `Teknik ayrıntı: ${raw}`;
     orb.className = 'orb error';
     mount(actions,
       retry && h('button', { class: 'primary', onclick: begin }, 'Tekrar dene'),
@@ -168,7 +171,7 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
     ? 'Hazır olduğunda başla. Arkadaşın seni selamlayacak.'
     : 'Hazır olduğunda başla. Sesli konuşacağız, mikrofon izni istenebilir.';
   mount(actions, h('button', { class: 'primary big', onclick: begin }, 'Başla'));
-  mount(root, h('section', { class: 'lesson' }, h('h2', {}, d.title), orb, status, !isFriend && timer, actions, capToggle, captions));
+  mount(root, h('section', { class: 'lesson' }, h('h2', {}, d.title), orb, status, !isFriend && timer, detail, actions, capToggle, captions));
   document.addEventListener('visibilitychange', onVisible);
 
   return () => {

@@ -90,6 +90,7 @@ export class LiveSession {
       this.conn = await this.open();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      console.warn('[live] connect failed', msg);
       const k = classifyClose(0, msg);
       throw new LiveError(k === 'drop' ? 'network' : k, msg);
     }
@@ -186,16 +187,14 @@ export class LiveSession {
     if (this.ending || this.failed) return;
     this.clearSilence();
     const kind = classifyClose(e.code, e.reason ?? '');
+    const detail = `code ${e.code}: ${e.reason || '(no reason)'}`;
+    console.warn('[live] closed', detail);
     if (kind === 'drop' && this.gotMessageSinceConnect && !this.reconnected) {
       this.reconnected = true;
-      void this.open().then((c) => { this.conn = c; }, () => this.fail('network'));
+      void this.open().then((c) => { this.conn = c; }, (err) => this.fail('network', `${detail}; reconnect: ${String(err)}`));
       return;
     }
-    if (kind === 'drop') {
-      this.fail('network');
-      return;
-    }
-    this.fail(kind, e.reason);
+    this.fail(kind === 'drop' ? 'network' : kind, detail);
   }
 
   private fail(kind: LiveErrorKind, msg?: string): void {

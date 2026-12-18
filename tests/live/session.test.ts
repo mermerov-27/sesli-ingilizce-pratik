@@ -183,3 +183,13 @@ test('start() rejects with a model error when setup fails for the model', async 
   await expect(s.start()).rejects.toMatchObject({ kind: 'model' });
   expect(LiveError).toBeDefined();
 });
+
+test('network errors carry the close code and reason for diagnosis', async () => {
+  const { s, conns } = setup();
+  const msgs: string[] = [];
+  s.onError = (e) => msgs.push(e.message);
+  await s.start();
+  conns[0].drop(1011, 'Internal error occurred.');
+  expect(msgs[0]).toContain('1011');
+  expect(msgs[0]).toContain('Internal error occurred.');
+});
