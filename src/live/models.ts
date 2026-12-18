@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { LIVE_MODEL } from '../config';
 
 export interface ModelInfo { name?: string; supportedActions?: string[] }
 
@@ -13,13 +14,17 @@ function cmp(a: number[], b: number[]): number {
   return 0;
 }
 
-/** Live (bidiGenerateContent) destekleyen en yeni yerel ses modelini seçer. */
+/** Live sohbet için modeli seçer: listelenmişse kararlı varsayılan, yoksa en yeni kararlı "live"/"native-audio" modeli. */
 export function pickLiveModel(models: ModelInfo[]): string | null {
-  const live = models
-    .filter((m) => m.name && /native-audio/.test(m.name) && m.supportedActions?.includes('bidiGenerateContent'))
-    .map((m) => m.name!.replace(/^models\//, ''));
-  if (live.length === 0) return null;
-  return live.sort((a, b) => cmp(version(b), version(a)) || (a.includes('preview') ? 1 : 0) - (b.includes('preview') ? 1 : 0))[0];
+  const named = models
+    .filter((m) => m.name && /(^|[-/])live([-.]|$)|native-audio/.test(m.name) && !/tts/.test(m.name))
+    .map((m) => ({ id: m.name!.replace(/^models\//, ''), bidi: !!m.supportedActions?.includes('bidiGenerateContent') }));
+  const withBidi = named.filter((m) => m.bidi);
+  const pool = (withBidi.length ? withBidi : named).map((m) => m.id);
+  if (pool.length === 0) return null;
+  if (pool.includes(LIVE_MODEL)) return LIVE_MODEL;
+  return pool.sort((a, b) =>
+    (a.includes('preview') ? 1 : 0) - (b.includes('preview') ? 1 : 0) || cmp(version(b), version(a)))[0];
 }
 
 export async function discoverLiveModel(apiKey: string): Promise<string | null> {

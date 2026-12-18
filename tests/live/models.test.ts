@@ -20,3 +20,25 @@ test('describeKeyCheck reports model count and whether the live model is listed'
   expect(await describeKeyCheck(list, 'm-native-audio')).toBe('REST ok (2 models), live model m-native-audio listed: yes');
   expect(await describeKeyCheck(async () => { throw new Error('API key not valid'); }, 'm')).toBe('REST failed: API key not valid');
 });
+
+test('prefers the stable default live model when it is listed', () => {
+  const models = [
+    { name: 'models/gemini-3.8-live-preview-11-2026', supportedActions: ['bidiGenerateContent'] },
+    { name: 'models/gemini-live-1', supportedActions: ['bidiGenerateContent'] },
+    { name: 'models/gemini-3.8-flash', supportedActions: ['generateContent'] },
+  ];
+  expect(pickLiveModel(models)).toBe('gemini-live-1');
+});
+
+test('accepts models named "live" when the default is not listed', () => {
+  expect(pickLiveModel([{ name: 'models/gemini-3.8-live', supportedActions: ['bidiGenerateContent'] }])).toBe('gemini-3.8-live');
+});
+
+test('falls back to name matching when no model lists bidiGenerateContent', () => {
+  expect(pickLiveModel([{ name: 'models/gemini-3.8-live' }, { name: 'models/gemini-3.8-flash' }])).toBe('gemini-3.8-live');
+});
+
+test('default live model is no longer the retired 2.5 preview', async () => {
+  const { LIVE_MODEL } = await import('../../src/config');
+  expect(LIVE_MODEL).toBe('gemini-live-1');
+});

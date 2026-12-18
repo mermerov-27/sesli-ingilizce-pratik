@@ -1,6 +1,6 @@
 // Model adları tek yerde. Varsayılanlar; uygulama açılışta anahtarla mevcut modelleri
 // listeleyip en yeni yerel ses (Live) modelini seçebilir (bkz. live/models.ts).
-export const LIVE_MODEL = 'gemini-2.5-flash-native-audio-preview-12-2025';
+export const LIVE_MODEL = 'gemini-live-1';
 export const TEXT_MODEL = 'gemini-flash-latest';
 
 export const LESSON_MAX_MS = 15 * 60_000;
