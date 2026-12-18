@@ -63,3 +63,17 @@ test('friend evaluation prompt asks for memoryNoteEn; lesson prompt does not', (
 test('memoryNoteEn is kept when present', () => {
   expect(parseEvaluation(JSON.stringify({ ...valid, memoryNoteEn: 'Ömer had lunch.' })).memoryNoteEn).toBe('Ömer had lunch.');
 });
+
+test('makeGeminiGenerate falls back to the next text model when one is unavailable', async () => {
+  const { makeGeminiGenerate } = await import('../../src/assess/evaluate');
+  const tried: string[] = [];
+  const call = async (model: string) => {
+    tried.push(model);
+    if (model === 'a') throw new Error('models/a is not found');
+    return '{"ok":1}';
+  };
+  const gen = makeGeminiGenerate('k', ['a', 'b', 'c'], call);
+  expect(await gen('p')).toBe('{"ok":1}');
+  expect(await gen('p')).toBe('{"ok":1}');
+  expect(tried).toEqual(['a', 'b', 'b']); // çalışan model hatırlanır
+});

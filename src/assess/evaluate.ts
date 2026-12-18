@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { TEXT_MODEL } from '../config';
+import { TEXT_MODELS } from '../config';
 import type {
   Evaluation, EvaluatedMistake, Level, MistakeType, SessionKind, TranscriptTurn,
 } from '../types';
@@ -115,14 +115,34 @@ export async function evaluateTranscript(
   return null;
 }
 
-export function makeGeminiGenerate(apiKey: string, model = TEXT_MODEL): Generate {
-  const ai = new GoogleGenAI({ apiKey });
-  return async (prompt) => {
+export type TextCall = (model: string, prompt: string) => Promise<string>;
+
+function sdkCall(apiKey: string): TextCall {
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } });
+  return async (model, prompt) => {
     const res = await ai.models.generateContent({
       model,
       contents: prompt,
       config: { responseMimeType: 'application/json', responseJsonSchema: EVALUATION_SCHEMA },
     });
     return res.text ?? '';
+  };
+}
+
+/** Sırayla metin modellerini dener; ilk çalışanı hatırlar. */
+export function makeGeminiGenerate(apiKey: string, models: string[] = TEXT_MODELS, call: TextCall = sdkCall(apiKey)): Generate {
+  let start = 0;
+  return async (prompt) => {
+    let lastErr: unknown;
+    for (let i = start; i < models.length; i++) {
+      try {
+        const out = await call(models[i], prompt);
+        start = i;
+        return out;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr;
   };
 }

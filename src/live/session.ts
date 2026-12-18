@@ -48,7 +48,8 @@ export function classifyClose(code: number, reason: string): LiveErrorKind | 'dr
 }
 
 export function defaultConnect(apiKey: string): LiveConnectFn {
-  const ai = new GoogleGenAI({ apiKey });
+  // Live API yalnızca v1beta'da; SDK'nın varsayılanı (v1) el sıkışmada 404 döner.
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } });
   return (p) => ai.live.connect(p) as unknown as Promise<LiveConnection>;
 }
 
