@@ -1,3 +1,4 @@
+import { PAUSE_SILENCE_MS } from './config';
 import './ui/style.css';
 import { levelProgress, streakDays } from './curriculum/progress';
 import { nextTopic, skipTopic } from './curriculum/topics';
@@ -7,7 +8,7 @@ import { evaluateTranscript, makeGeminiGenerate, probeTextModels, realTextCall, 
 import { findWorkingLiveModel, type ProbeResult } from './live/probe';
 import {
   addLesson, exportAll, getApiKey, getLiveModel, getProfile, importAll, listLessons, listMistakes,
-  saveProfile, setApiKey, setLiveModel, getSlowSpeech, setSlowSpeech,
+  saveProfile, setApiKey, setLiveModel, getSlowSpeech, setSlowSpeech, getPauseTolerance, setPauseTolerance,
 } from './storage/db';
 import { renderHome } from './ui/home';
 import { renderLesson } from './ui/lesson';
@@ -45,10 +46,12 @@ async function route(): Promise<void> {
       return `Hiçbir ses modeline bağlanılamadı. Teknik ayrıntı:\n${formatProbe(results)}`;
     };
     const slowSpeech = await getSlowSpeech();
+    const pauseTolerance = await getPauseTolerance();
     const hasLevel = !!(await getProfile()).level;
     if (gen !== routeGen) return;
     renderSettings(root, {
       apiKey, navigate, slowSpeech, hasLevel, onSlowSpeech: (v) => void setSlowSpeech(v),
+      pauseTolerance, onPauseTolerance: (v) => void setPauseTolerance(v),
       onSave: async (k) => { await setApiKey(k); return test(k); },
       onTest: apiKey ? () => test(apiKey) : undefined,
       onTestEval: apiKey ? async () => (await probeTextModels(await textModelChain(apiKey), realTextCall(apiKey))).join('\n') : undefined,
@@ -85,13 +88,14 @@ async function route(): Promise<void> {
     const now = new Date();
     const prepared = hash === '#/friend' ? await prepareFriend(now) : await prepareLesson(now, { placement: hash === '#/placement' });
     const slowSpeech = await getSlowSpeech();
+    const silenceMs = PAUSE_SILENCE_MS[await getPauseTolerance()];
     const title = prepared.kind === 'friend' ? 'Arkadaşın' : prepared.kind === 'placement' ? 'Seviye belirleme' : prepared.topic.titleTr;
     const liveModel = (await getLiveModel()) || undefined;
     if (gen !== routeGen) return;
     cleanup = renderLesson(root, {
       kind: prepared.kind, title, navigate,
       start: () => createLessonController({
-        prepared, apiKey, deps: realDeps(apiKey, liveModel, () => void setLiveModel(''), slowSpeech),
+        prepared, apiKey, deps: realDeps(apiKey, liveModel, () => void setLiveModel(''), slowSpeech, silenceMs),
       }),
     });
     return;

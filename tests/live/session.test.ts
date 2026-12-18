@@ -268,3 +268,11 @@ describe('pause / resume', () => {
     expect(t.map((x) => x.text)).toEqual(['hello']);
   });
 });
+
+test('turn-taking waits for a longer silence and is less eager to end the learner\'s turn', async () => {
+  const { s, conns } = setup({ silenceMs: 4000 });
+  await s.start();
+  const vad = conns[0].params.config.realtimeInputConfig.automaticActivityDetection;
+  expect(vad.silenceDurationMs).toBe(4000);
+  expect(vad.endOfSpeechSensitivity).toBe('END_SENSITIVITY_LOW');
+});

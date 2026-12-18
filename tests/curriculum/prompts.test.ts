@@ -49,3 +49,8 @@ test('nudge and wrap-up texts exist', () => {
   expect(SILENCE_NUDGE_TEXT).toMatch(/silent/i);
   expect(WRAP_UP_TEXT).toMatch(/corrections/i);
 });
+
+test('tutor does not take over when the learner pauses mid-sentence', async () => {
+  const { buildFriendPrompt } = await import('../../src/curriculum/prompts');
+  expect(buildFriendPrompt({ level: 'A2', now: new Date(), memoryNotes: [] })).toMatch(/unfinished/);
+});

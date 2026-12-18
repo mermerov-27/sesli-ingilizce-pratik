@@ -1,3 +1,4 @@
+import type { PauseTolerance } from '../config';
 import { h, mount } from './dom';
 
 export interface SettingsDeps {
@@ -9,6 +10,8 @@ export interface SettingsDeps {
   onTestEval?(): Promise<string>;
   navigate(hash: string): void;
   slowSpeech?: boolean;
+  pauseTolerance?: PauseTolerance;
+  onPauseTolerance?(v: PauseTolerance): void;
   onSlowSpeech?(v: boolean): void;
   /** Seviye belirlenmişse "Seviyemi yeniden belirle" gösterilir. */
   hasLevel?: boolean;
@@ -24,6 +27,12 @@ export function renderSettings(root: HTMLElement, d: SettingsDeps): void {
   };
   const slow = h('input', { type: 'checkbox', checked: !!d.slowSpeech });
   slow.addEventListener('change', () => d.onSlowSpeech?.(slow.checked));
+  const wait = h('select', {},
+    h('option', { value: 'short' }, 'Kısa (1 sn)'),
+    h('option', { value: 'normal' }, 'Normal (2,5 sn)'),
+    h('option', { value: 'long' }, 'Uzun (4 sn)'));
+  wait.value = d.pauseTolerance ?? 'normal';
+  wait.addEventListener('change', () => d.onPauseTolerance?.(wait.value as PauseTolerance));
   mount(root,
     h('header', { class: 'top' }, h('button', { class: 'link', onclick: () => d.navigate('#/') }, '← Geri'), h('h1', {}, 'Ayarlar')),
     h('section', { class: 'card' },
@@ -40,6 +49,8 @@ export function renderSettings(root: HTMLElement, d: SettingsDeps): void {
       h('h3', {}, 'Konuşma'),
       h('label', { class: 'check' }, slow, ' Daha yavaş konuşsun'),
       h('p', { class: 'hint' }, 'Öğretmen ve arkadaşın daha yavaş ve tane tane konuşur. Bir sonraki konuşmada geçerli olur.'),
+      h('label', { class: 'field' }, 'Düşünürken ara verdiğimde bekleme süresi', wait),
+      h('p', { class: 'hint' }, 'Sen sustuktan sonra öğretmen bu kadar bekler, sonra cevap verir. Sözün kesiliyorsa "Uzun"u seç.'),
       d.hasLevel && h('button', { class: 'secondary', onclick: () => d.navigate('#/placement') }, 'Seviyemi yeniden belirle'),
       d.hasLevel && h('p', { class: 'hint' }, 'Kısa bir sohbetle seviyeni yeniden ölçer. Geçmişin ve hataların silinmez.'),
     ),

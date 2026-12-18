@@ -58,3 +58,4 @@ input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #3341
 .check { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
 .check input { width: auto; margin: 0; }
 .captions:empty { display: none; }
+.field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; } select { font-size: 1rem; padding: 8px; border-radius: 8px; background: #0f172a; color: inherit; border: 1px solid #334155; }

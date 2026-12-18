@@ -412,3 +412,12 @@ test('a lesson without evaluation offers to evaluate it again', async () => {
   expect(r.textContent).toContain('Değerlendiriliyor');
   await vi.waitFor(() => expect(onReevaluate).toHaveBeenCalled());
 });
+
+test('settings lets the learner choose how long the tutor waits during pauses', () => {
+  const r = root(); const onPauseTolerance = vi.fn();
+  renderSettings(r, { apiKey: 'k1234', onSave: vi.fn(), navigate: vi.fn(), pauseTolerance: 'normal', onPauseTolerance });
+  const sel = r.querySelector('select') as HTMLSelectElement;
+  expect(sel.value).toBe('normal');
+  sel.value = 'long'; sel.dispatchEvent(new Event('change'));
+  expect(onPauseTolerance).toHaveBeenCalledWith('long');
+});

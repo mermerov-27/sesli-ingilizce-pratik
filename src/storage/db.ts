@@ -1,3 +1,4 @@
+import type { PauseTolerance } from '../config';
 import { openDB, type IDBPDatabase } from 'idb';
 import type { Lesson, Mistake, Profile } from '../types';
 import { CRITERIA, LEVELS } from '../types';
@@ -84,6 +85,14 @@ export async function setSlowSpeech(v: boolean): Promise<void> {
   await (await db()).put('kv', v, 'slowSpeech');
 }
 
+export async function getPauseTolerance(): Promise<PauseTolerance> {
+  return ((await (await db()).get('kv', 'pauseTolerance')) as PauseTolerance | undefined) ?? 'normal';
+}
+
+export async function setPauseTolerance(v: PauseTolerance): Promise<void> {
+  await (await db()).put('kv', v, 'pauseTolerance');
+}
+
 export async function getLiveModel(): Promise<string | null> {
   const m = (await (await db()).get('kv', 'liveModel')) as string | undefined;
   return m ?? null;
@@ -158,11 +167,13 @@ export async function importAll(json: string): Promise<void> {
   const apiKey = await kv.get('apiKey');
   const liveModel = await kv.get('liveModel');
   const slowSpeech = await kv.get('slowSpeech');
+  const pauseTolerance = await kv.get('pauseTolerance');
   await Promise.all([kv.clear(), tx.objectStore('lessons').clear(), tx.objectStore('mistakes').clear()]);
   await kv.put(profile, 'profile');
   if (apiKey !== undefined) await kv.put(apiKey, 'apiKey');
   if (liveModel !== undefined) await kv.put(liveModel, 'liveModel');
   if (slowSpeech !== undefined) await kv.put(slowSpeech, 'slowSpeech');
+  if (pauseTolerance !== undefined) await kv.put(pauseTolerance, 'pauseTolerance');
   for (const l of lessons) await tx.objectStore('lessons').put(l);
   for (const m of mistakes) await tx.objectStore('mistakes').put(m);
   await tx.done;

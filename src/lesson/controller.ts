@@ -21,11 +21,15 @@ export interface ControllerDeps {
   diagnose?: () => Promise<string>;
   /** Ayarlardaki "Daha yavaş konuşsun". */
   slowSpeech?: boolean;
+  /** Öğrenci ara verince beklenen sessizlik (ms). */
+  silenceMs?: number;
 }
 
-export function realDeps(apiKey: string, liveModel?: string, onModelFallback?: () => void, slowSpeech = false): ControllerDeps {
+export function realDeps(
+  apiKey: string, liveModel?: string, onModelFallback?: () => void, slowSpeech = false, silenceMs?: number,
+): ControllerDeps {
   return {
-    slowSpeech,
+    slowSpeech, silenceMs,
     startMic: realStartMic, createPlayer: realCreatePlayer,
     connect: defaultConnect(apiKey), generate: makeGeminiGenerate(apiKey), liveModel, onModelFallback,
     diagnose: () => describeKeyCheck(listModelsFn(apiKey), liveModel ?? LIVE_MODEL),
@@ -50,7 +54,7 @@ export async function createLessonController(args: {
     apiKey: args.apiKey,
     systemPrompt: systemPrompt(prepared, startedAt) + (deps.slowSpeech ? `\n\n${SLOW_SPEECH_RULE}` : ''),
     connect: deps.connect, model,
-    waitForPlayback: () => player.whenDrained(),
+    waitForPlayback: () => player.whenDrained(), silenceMs: deps.silenceMs,
   });
   let session = makeSession(deps.liveModel);
   let mic: { stop(): void } | null = null;

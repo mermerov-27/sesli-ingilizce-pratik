@@ -154,3 +154,9 @@ test('slow speech adds a pacing rule to the system prompt', async () => {
   await createLessonController({ prepared: { kind: 'friend', level: 'A2', memoryNotes: [] }, apiKey: 'k', deps: { ...f.deps, slowSpeech: true } });
   expect(f.params.config.systemInstruction).toContain(SLOW_SPEECH_RULE);
 });
+
+test('the pause tolerance setting is passed to the live session', async () => {
+  const f = fakes();
+  await createLessonController({ prepared: { kind: 'friend', level: 'A2', memoryNotes: [] }, apiKey: 'k', deps: { ...f.deps, silenceMs: 4000 } });
+  expect(f.params.config.realtimeInputConfig.automaticActivityDetection.silenceDurationMs).toBe(4000);
+});

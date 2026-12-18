@@ -22,6 +22,7 @@ const SHARED_RULES = [
   '- If the learner speaks Turkish for a whole sentence, gently help them say it in English with a simple model sentence.',
   '- Be warm, curious and encouraging, like a friendly conversation partner. Never make it feel like a test.',
   '- Speak only English (except when explaining a word they asked about in Turkish).',
+  '- The learner often pauses to think in the middle of a sentence. If what they said sounds unfinished, do not take over the conversation: say only a very short encouragement like "Take your time." or "Go on." and wait for them to finish.',
   '- You speak first.',
 ].join('\n');
 

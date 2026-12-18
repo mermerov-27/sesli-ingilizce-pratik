@@ -1,5 +1,5 @@
 import { defaultConnect } from '../../src/live/session';
-import { Modality } from '@google/genai';
+import { EndSensitivity, Modality } from '@google/genai';
 
 test('defaultConnect opens the Live socket on the v1beta endpoint (v1 returns 404)', async () => {
   const urls: string[] = [];
@@ -19,6 +19,7 @@ test('defaultConnect opens the Live socket on the v1beta endpoint (v1 returns 40
       config: {
         responseModalities: [Modality.AUDIO], systemInstruction: 's', inputAudioTranscription: {}, outputAudioTranscription: {},
         sessionResumption: {}, contextWindowCompression: { slidingWindow: {} },
+        realtimeInputConfig: { automaticActivityDetection: { endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW, silenceDurationMs: 2500, prefixPaddingMs: 300 } },
       },
       callbacks: { onmessage: () => {} },
     }).catch(() => {});

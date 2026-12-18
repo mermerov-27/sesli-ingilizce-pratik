@@ -15,3 +15,7 @@ export const FRIEND_MEMORY_DAYS = 3;
 export const FRIEND_MEMORY_MAX_NOTES = 10;
 export const SRS_INTERVAL_DAYS = [1, 3, 7, 14] as const;
 export const TIME_ZONE = 'Europe/Istanbul';
+
+/** Öğrenci düşünürken verdiği arada öğretmenin araya girmeden beklediği sessizlik (ms). */
+export type PauseTolerance = 'short' | 'normal' | 'long';
+export const PAUSE_SILENCE_MS: Record<PauseTolerance, number> = { short: 1200, normal: 2500, long: 4000 };

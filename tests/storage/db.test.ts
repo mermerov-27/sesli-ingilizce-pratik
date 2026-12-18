@@ -109,3 +109,10 @@ test('slow speech preference defaults to off and persists', async () => {
   await setSlowSpeech(true);
   expect(await getSlowSpeech()).toBe(true);
 });
+
+test('pause tolerance defaults to normal and persists', async () => {
+  const { getPauseTolerance, setPauseTolerance } = await import('../../src/storage/db');
+  expect(await getPauseTolerance()).toBe('normal');
+  await setPauseTolerance('long');
+  expect(await getPauseTolerance()).toBe('long');
+});

@@ -1,5 +1,5 @@
-import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
-import { LIVE_MODEL, MAX_CONSECUTIVE_NUDGES, SILENCE_NUDGE_MS } from '../config';
+import { EndSensitivity, GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
+import { LIVE_MODEL, MAX_CONSECUTIVE_NUDGES, PAUSE_SILENCE_MS, SILENCE_NUDGE_MS } from '../config';
 import { buildResumeContext, RESUME_TEXT, SILENCE_NUDGE_TEXT } from '../curriculum/prompts';
 import { arrayBufferToBase64, base64ToArrayBuffer } from '../audio/player';
 import type { TranscriptTurn } from '../types';
@@ -22,6 +22,9 @@ export interface LiveConnectParams {
     outputAudioTranscription: Record<string, never>;
     sessionResumption: { handle?: string };
     contextWindowCompression: { slidingWindow: Record<string, never> };
+    realtimeInputConfig: {
+      automaticActivityDetection: { endOfSpeechSensitivity: EndSensitivity; silenceDurationMs: number; prefixPaddingMs: number };
+    };
   };
   callbacks: {
     onopen?: () => void;
@@ -83,6 +86,8 @@ export class LiveSession {
     apiKey: string; systemPrompt: string; connect?: LiveConnectFn; model?: string;
     /** Model sırasının sesi çalınırken bekler; 'idle' ve sessizlik sayacı çalma bitince başlar. */
     waitForPlayback?: () => Promise<void>;
+    /** Öğrenci sustuktan sonra sıranın bittiğine karar vermeden önce beklenen sessizlik. */
+    silenceMs?: number;
   }) {
     this.connect = opts.connect ?? defaultConnect(opts.apiKey);
     this.model = opts.model ?? LIVE_MODEL;
@@ -179,6 +184,14 @@ export class LiveSession {
         outputAudioTranscription: {},
         sessionResumption: this.handle ? { handle: this.handle } : {},
         contextWindowCompression: { slidingWindow: {} },
+        // Öğrenci düşünmek için ara verince hemen araya girilmesin.
+        realtimeInputConfig: {
+          automaticActivityDetection: {
+            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+            silenceDurationMs: this.opts.silenceMs ?? PAUSE_SILENCE_MS.normal,
+            prefixPaddingMs: 300,
+          },
+        },
       },
       callbacks: {
         onmessage: (m) => this.handleMessage(m),
