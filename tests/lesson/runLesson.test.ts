@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import {
-  prepareLesson, prepareFriend, finishLesson, acceptLevelUp, declineLevelUp, overridePlacement, reevaluateLesson,
+  prepareLesson, prepareFriend, finishLesson, acceptLevelUp, declineLevelUp, overridePlacement, reevaluateLesson, chooseLevelUp,
 } from '../../src/lesson/runLesson';
 import {
   _resetDbForTests, getProfile, saveProfile, listLessons, listMistakes, putMistakes, addLesson, defaultProfile,
 } from '../../src/storage/db';
-import { TOPICS } from '../../src/curriculum/topics';
+import { TOPICS, nextTopic } from '../../src/curriculum/topics';
 import { streakDays, checkLevelUp } from '../../src/curriculum/progress';
 import type { Evaluation, TranscriptTurn } from '../../src/types';
 import { makeLesson, makeMistake } from '../helpers/fixtures';
@@ -60,7 +60,7 @@ test('lesson adds new mistakes due tomorrow and advances topic', async () => {
   const ms = await listMistakes();
   expect(ms).toHaveLength(1);
   expect(ms[0].dueAt).toBe('2026-12-18T10:00:00.000Z');
-  expect((await getProfile()).topicIndex.A2).toBe(1);
+  expect(nextTopic(await getProfile(), await listLessons()).id).toBe(TOPICS.filter((t) => t.level === 'A2')[1].id);
   expect(await listLessons()).toHaveLength(1);
 });
 
@@ -112,7 +112,7 @@ test('friend chat with 2 user turns adds mistakes and memory note, does not adva
   expect(l.counted).toBe(true);
   expect(l.evaluation?.memoryNoteEn).toBe('He is at a restaurant.');
   expect(await listMistakes()).toHaveLength(1);
-  expect((await getProfile()).topicIndex.A2).toBe(0);
+  expect(nextTopic(await getProfile(), await listLessons()).id).toBe(TOPICS.filter((t) => t.level === 'A2')[0].id);
 });
 
 test('friend chat with 1 user turn is not counted', async () => {
@@ -180,10 +180,43 @@ test('reevaluateLesson does not advance the topic again and keeps the error when
   await saveProfile({ ...defaultProfile(), level: 'A2' });
   const topic = TOPICS.find((t) => t.level === 'A2')!;
   const l = await finishLesson({ ...base, kind: 'lesson', level: 'A2', topic, transcript: turns(4), evaluate: async () => null });
-  expect((await getProfile()).topicIndex.A2).toBe(1);
+  expect(nextTopic(await getProfile(), await listLessons()).id).toBe(TOPICS.filter((t) => t.level === 'A2')[1].id);
   const failed = await reevaluateLesson(l.id, async () => null, now);
   expect(failed.evaluation).toBeNull();
   const ok = await reevaluateLesson(l.id, async () => ev(), now);
   expect(ok.evaluation).not.toBeNull();
-  expect((await getProfile()).topicIndex.A2).toBe(1);
+  expect(nextTopic(await getProfile(), await listLessons()).id).toBe(TOPICS.filter((t) => t.level === 'A2')[1].id);
+});
+
+test('a lesson on a skipped topic clears its "skipped" mark', async () => {
+  const topic = TOPICS.find((t) => t.level === 'A2')!;
+  await saveProfile({ ...defaultProfile(), level: 'A2', skipped: [topic.id] });
+  await finishLesson({ ...base, kind: 'lesson', level: 'A2', topic, transcript: turns(4), evaluate: async () => ev() });
+  expect((await getProfile()).skipped).not.toContain(topic.id);
+});
+
+test('prepareLesson passes recent lesson openings and an opener idea', async () => {
+  await saveProfile({ ...defaultProfile(), level: 'A2' });
+  await addLesson(makeLesson({ id: 'o1', kind: 'lesson', startedAt: '2026-12-10T10:00:00.000Z',
+    transcript: [{ role: 'model', text: 'What are your plans for the weekend?', at: 0 }, { role: 'user', text: 'x', at: 1 }] }));
+  await addLesson(makeLesson({ id: 'o2', kind: 'friend', startedAt: '2026-12-11T10:00:00.000Z',
+    transcript: [{ role: 'model', text: 'Hey! What are you up to?', at: 0 }] }));
+  const r = await prepareLesson(now);
+  if (r.kind !== 'lesson') throw new Error('expected lesson');
+  expect(r.recentOpenings).toEqual(['What are your plans for the weekend?']);
+  expect(r.openerIdea).toBeTruthy();
+  expect((await prepareFriend(now)).recentOpenings).toEqual(['Hey! What are you up to?']);
+});
+
+test('chooseLevelUp moves to the next level only after enough lessons', async () => {
+  await saveProfile({ ...defaultProfile(), level: 'A1', levelSince: '2026-12-01T00:00:00.000Z' });
+  const mk = (i: number) => makeLesson({ id: `c${i}`, kind: 'lesson', startedAt: `2026-12-0${i + 2}T10:00:00.000Z`,
+    evaluation: ev({ scores: { range: 1.4, accuracy: 1.4, fluency: 1.4, interaction: 1.4, coherence: 1.4 } }) });
+  for (let i = 0; i < 4; i++) await addLesson(mk(i));
+  await chooseLevelUp(now);
+  expect((await getProfile()).level).toBe('A1');
+  await addLesson(mk(4));
+  await chooseLevelUp(now);
+  expect((await getProfile()).level).toBe('A2');
+  expect((await getProfile()).levelSince).toBe(now.toISOString());
 });

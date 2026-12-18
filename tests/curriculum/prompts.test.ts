@@ -1,5 +1,5 @@
 import {
-  buildPlacementPrompt, buildLessonPrompt, buildFriendPrompt, SILENCE_NUDGE_TEXT, WRAP_UP_TEXT,
+  buildPlacementPrompt, buildLessonPrompt, buildFriendPrompt, SILENCE_NUDGE_TEXT, WRAP_UP_TEXT, OPENER_IDEAS, pickOpenerIdea,
 } from '../../src/curriculum/prompts';
 import { TOPICS } from '../../src/curriculum/topics';
 import { makeMistake } from '../helpers/fixtures';
@@ -53,4 +53,23 @@ test('nudge and wrap-up texts exist', () => {
 test('tutor does not take over when the learner pauses mid-sentence', async () => {
   const { buildFriendPrompt } = await import('../../src/curriculum/prompts');
   expect(buildFriendPrompt({ level: 'A2', now: new Date(), memoryNotes: [] })).toMatch(/unfinished/);
+});
+
+test('lesson prompt uses the opener idea and lists recent openings so they are not repeated', () => {
+  const topic = TOPICS.find((t) => t.level === 'A1')!;
+  const p = buildLessonPrompt({ level: 'A1', topic, warmup: [], openerIdea: 'a pet or an animal they like', recentOpenings: ['What are your plans for the weekend?'] });
+  expect(p).toContain('a pet or an animal they like');
+  expect(p).toContain('"What are your plans for the weekend?"');
+  expect(p).toMatch(/do NOT reuse/);
+  expect(p).not.toContain('small talk about their day');
+});
+
+test('friend prompt lists recent openings', () => {
+  const p = buildFriendPrompt({ level: 'A2', now: new Date(), memoryNotes: [], recentOpenings: ['Hey! What are you doing now?'] });
+  expect(p).toContain('"Hey! What are you doing now?"');
+});
+
+test('pickOpenerIdea picks from the list', () => {
+  expect(OPENER_IDEAS).toContain(pickOpenerIdea(() => 0.999));
+  expect(pickOpenerIdea(() => 0)).toBe(OPENER_IDEAS[0]);
 });

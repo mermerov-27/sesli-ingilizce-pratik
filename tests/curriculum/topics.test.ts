@@ -1,4 +1,5 @@
-import { TOPICS, nextTopic, skipTopic, completeTopic } from '../../src/curriculum/topics';
+import { TOPICS, nextTopic, skipTopic, completeTopic, unskipTopic } from '../../src/curriculum/topics';
+import { makeLesson } from '../helpers/fixtures';
 import { defaultProfile } from '../../src/storage/db';
 import type { Profile } from '../../src/types';
 
@@ -14,29 +15,43 @@ test('every level has topics and ids are unique', () => {
   expect(TOPICS.filter((t) => t.level === 'B2')).toHaveLength(5);
 });
 
+const A2 = TOPICS.filter((t) => t.level === 'A2');
+const done = (ids: string[], startDay = 1) => ids.map((id, i) => makeLesson({
+  id: `d${i}`, kind: 'lesson', topicId: id, startedAt: new Date(Date.UTC(2026, 11, startDay + i)).toISOString(),
+}));
+
 test('nextTopic returns first topic of the level for a new profile', () => {
-  expect(nextTopic(a2())).toBe(TOPICS.filter((t) => t.level === 'A2')[0]);
+  expect(nextTopic(a2())).toBe(A2[0]);
 });
 
-test('nextTopic skips skipped topics and wraps around', () => {
-  const list = TOPICS.filter((t) => t.level === 'A2');
-  const p = { ...a2(), topicIndex: { ...a2().topicIndex, A2: list.length - 1 }, skipped: [list[list.length - 1].id] };
-  expect(nextTopic(p)).toBe(list[0]);
+test('nextTopic goes to the first topic not done yet', () => {
+  expect(nextTopic(a2(), done([A2[0].id, A2[1].id]))).toBe(A2[2]);
 });
 
-test('skipTopic marks it skipped so nextTopic moves on', () => {
-  const list = TOPICS.filter((t) => t.level === 'A2');
-  const p = skipTopic(a2(), list[0].id);
-  expect(nextTopic(p)).toBe(list[1]);
+test('skipTopic moves on; skipped topics come back after the others are done', () => {
+  const p = skipTopic(a2(), A2[0].id);
+  expect(nextTopic(p)).toBe(A2[1]);
+  const rest = A2.slice(1).map((t) => t.id);
+  expect(nextTopic(p, done(rest))).toBe(A2[0]);
 });
 
-test('completeTopic advances past the current topic', () => {
-  const list = TOPICS.filter((t) => t.level === 'A2');
-  expect(nextTopic(completeTopic(a2()))).toBe(list[1]);
+test('when every topic is done, the least recently practiced one comes next (no reset to the start)', () => {
+  const ls = done([A2[3].id, A2[0].id, ...A2.filter((_, i) => i !== 0 && i !== 3).map((t) => t.id)]);
+  expect(nextTopic(a2(), ls)).toBe(A2[3]);
+});
+
+test('uncounted lessons and other kinds do not mark a topic done', () => {
+  const ls = [makeLesson({ id: 'u', kind: 'lesson', topicId: A2[0].id, counted: false })];
+  expect(nextTopic(a2(), ls)).toBe(A2[0]);
+});
+
+test('completeTopic and unskipTopic clear the skipped mark', () => {
+  const p = skipTopic(a2(), A2[0].id);
+  expect(completeTopic(p, A2[0].id).skipped).toEqual([]);
+  expect(unskipTopic(p, A2[0].id).skipped).toEqual([]);
 });
 
 test('nextTopic still returns a topic when all are skipped', () => {
-  const list = TOPICS.filter((t) => t.level === 'A2');
-  const p = { ...a2(), skipped: list.map((t) => t.id) };
-  expect(list).toContain(nextTopic(p));
+  const p = { ...a2(), skipped: A2.map((t) => t.id) };
+  expect(A2).toContain(nextTopic(p));
 });

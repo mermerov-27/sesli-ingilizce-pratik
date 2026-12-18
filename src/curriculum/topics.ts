@@ -1,4 +1,4 @@
-import type { Level, Profile, Topic } from '../types';
+import type { Lesson, Level, Profile, Topic } from '../types';
 
 const t = (level: Level, id: string, titleTr: string, scenarioEn: string): Topic =>
   ({ id: `${level.toLowerCase()}-${id}`, level, titleTr, scenarioEn });
@@ -52,28 +52,48 @@ export const TOPICS: Topic[] = [
 
 const forLevel = (level: Level) => TOPICS.filter((x) => x.level === level);
 
-/** Seviyenin listesinde topicIndex'ten başlayıp atlanmamış ilk konu; liste biterse başa döner. */
-export function nextTopic(p: Profile): Topic {
-  const level = p.level ?? 'A1';
-  const list = forLevel(level);
-  const start = p.topicIndex[level] % list.length;
-  for (let i = 0; i < list.length; i++) {
-    const topic = list[(start + i) % list.length];
-    if (!p.skipped.includes(topic.id)) return topic;
+/** Konu başına son (sayılan) dersin zamanı. */
+function lastPracticed(lessons: Lesson[]): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const l of lessons) {
+    if (l.kind !== 'lesson' || !l.counted || !l.topicId) continue;
+    const prev = m.get(l.topicId);
+    if (!prev || l.startedAt > prev) m.set(l.topicId, l.startedAt);
   }
-  return list[start];
+  return m;
+}
+
+/**
+ * Sıradaki konu: önce hiç yapılmamış ve atlanmamış konular (liste sırasıyla), sonra atlanmış
+ * ama yapılmamış konular; hepsi yapıldıysa en uzun süredir yapılmayan konu (tekrar turu).
+ * Böylece liste bitince en başa "sıfırlanmış" gibi dönülmez ve atlanan konu kaybolmaz.
+ */
+export function nextTopic(p: Profile, lessons: Lesson[] = []): Topic {
+  const list = forLevel(p.level ?? 'A1');
+  const last = lastPracticed(lessons);
+  const key = (t: Topic, i: number): [number, number, string, number] =>
+    [last.has(t.id) ? 1 : 0, p.skipped.includes(t.id) ? 1 : 0, last.get(t.id) ?? '', i];
+  const ranked = list.map((t, i) => ({ t, k: key(t, i) })).sort((a, b) => {
+    for (let j = 0; j < 4; j++) {
+      if (a.k[j] < b.k[j]) return -1;
+      if (a.k[j] > b.k[j]) return 1;
+    }
+    return 0;
+  });
+  return ranked[0].t;
 }
 
 export function skipTopic(p: Profile, topicId: string): Profile {
   return p.skipped.includes(topicId) ? p : { ...p, skipped: [...p.skipped, topicId] };
 }
 
-/** Bugünkü konuyu tamamlandı sayar; sıradaki konu nextTopic ile gelir. */
-export function completeTopic(p: Profile): Profile {
-  const level = p.level ?? 'A1';
-  const list = forLevel(level);
-  const current = list.indexOf(nextTopic(p));
-  return { ...p, topicIndex: { ...p.topicIndex, [level]: (current + 1) % list.length } };
+export function unskipTopic(p: Profile, topicId: string): Profile {
+  return p.skipped.includes(topicId) ? { ...p, skipped: p.skipped.filter((x) => x !== topicId) } : p;
+}
+
+/** Ders yapılan konu artık "atlandı" sayılmaz. */
+export function completeTopic(p: Profile, topicId: string | undefined): Profile {
+  return topicId ? unskipTopic(p, topicId) : p;
 }
 
 export function topicById(id: string | undefined): Topic | undefined {

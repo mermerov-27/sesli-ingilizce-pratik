@@ -40,23 +40,70 @@ export function buildPlacementPrompt(): string {
   ].join('\n');
 }
 
-export function buildLessonPrompt(args: { level: Level; topic: Topic; warmup: Mistake[] }): string {
+/** Ders başındaki kısa sohbet için konu fikirleri; her ders rastgele biri seçilir. */
+export const OPENER_IDEAS = [
+  'what they ate or drank today',
+  'how they slept last night',
+  'a film, series or video they watched recently',
+  'music they like or listened to today',
+  'a hobby or something they like doing in their free time',
+  'something good or funny that happened to them this week',
+  'an app or a thing on their phone they use a lot',
+  'a place in their city or neighbourhood that they like',
+  'a friend or family member they talked to recently',
+  'sport or exercise (do they do any, do they watch any)',
+  'tea or coffee, and their favourite drink',
+  'a nice memory from a holiday or a trip',
+  'something they bought recently',
+  'the season and what they like about it',
+  'a food they love or a food they do not like',
+  'something new they learned recently',
+  'what they are looking forward to this month',
+  'a pet or an animal they like',
+];
+
+export function pickOpenerIdea(rand: () => number = Math.random): string {
+  return OPENER_IDEAS[Math.floor(rand() * OPENER_IDEAS.length) % OPENER_IDEAS.length];
+}
+
+/** Son açılışları listeler ve tekrarlamamasını söyler. */
+function varietyLines(recentOpenings: string[] | undefined): string[] {
+  const lines = [
+    'Variety: open each conversation in a fresh way. Do not start with generic questions such as "What are you doing now?",',
+    '"How was your day?" or "What are your plans for the weekend?" unless that is exactly what this conversation needs.',
+  ];
+  if (recentOpenings?.length) {
+    lines.push(
+      'Your opening lines in the most recent conversations were (do NOT reuse these questions, ideas or wording; open in a clearly different way):',
+      ...recentOpenings.map((o) => `- "${o.replace(/\s+/g, ' ')}"`),
+    );
+  }
+  return lines;
+}
+
+export function buildLessonPrompt(args: {
+  level: Level; topic: Topic; warmup: Mistake[]; recentOpenings?: string[]; openerIdea?: string;
+}): string {
   const { level, topic, warmup } = args;
   const lines = [
     'You are a friendly English conversation partner in a daily 10–15 minute speaking lesson.',
     LEVEL_STYLE[level],
     '',
   ];
+  const opener = args.openerIdea
+    ? `Open with one short, friendly question about ${args.openerIdea}.`
+    : 'Open with one short, friendly question.';
   if (warmup.length > 0) {
     lines.push(
       'Warm-up (2–3 minutes): the learner made these mistakes in earlier conversations.',
-      'Ask short, natural questions that invite them to use the correct form. Do NOT tell them the correction.',
+      `${opener} Then ask short, natural questions that invite them to use the correct form. Do NOT tell them the correction.`,
       ...warmup.map((m) => `- They said: "${m.said}" (correct: "${m.correct}")`),
       '',
     );
   } else {
-    lines.push('Warm-up (1–2 minutes): a little small talk about their day.', '');
+    lines.push(`Warm-up (1–2 minutes): a little small talk. ${opener}`, '');
   }
+  lines.push(...varietyLines(args.recentOpenings), '');
   lines.push(
     `Main part (8–10 minutes) — today's topic: ${topic.titleTr}.`,
     `Scenario: ${topic.scenarioEn}`,
@@ -80,7 +127,9 @@ export function partOfDay(now: Date): 'morning' | 'afternoon' | 'evening' | 'nig
   return 'night';
 }
 
-export function buildFriendPrompt(args: { level: Level; now: Date; memoryNotes: { at: string; note: string }[] }): string {
+export function buildFriendPrompt(args: {
+  level: Level; now: Date; memoryNotes: { at: string; note: string }[]; recentOpenings?: string[];
+}): string {
   const { level, now, memoryNotes } = args;
   const lines = [
     'You are the learner\'s English-speaking friend. They open this chat at random moments of their day',
@@ -88,11 +137,19 @@ export function buildFriendPrompt(args: { level: Level; now: Date; memoryNotes: 
     LEVEL_STYLE[level],
     '',
     `It is now ${clockFmt.format(now)} (${partOfDay(now)}) for the learner.`,
-    `Start with a casual greeting that fits the ${partOfDay(now)} and ask what they are up to.`,
+    `Start with a casual greeting that fits the ${partOfDay(now)} and ask what they are up to. Word it differently each time`,
+    '(for example: "Where are you right now?", "Busy day?", "What\'s new?", "Did you eat yet?", "How is work going?"), and if you remember',
+    'something from a recent chat, you can open with that instead.',
     'React to what they tell you like a real friend: show interest, share a short reaction, and ask follow-up questions',
     'about the situation they are in (work, food, plans, games, books, going out...).',
     'There is no lesson, topic or role-play. The learner can leave at any time.',
   ];
+  if (args.recentOpenings?.length) {
+    lines.push(
+      'Your opening lines in the most recent chats were (do not repeat them word for word; open differently):',
+      ...args.recentOpenings.map((o) => `- "${o.replace(/\s+/g, ' ')}"`),
+    );
+  }
   if (memoryNotes.length > 0) {
     lines.push(
       '',

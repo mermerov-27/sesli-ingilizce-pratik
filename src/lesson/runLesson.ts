@@ -1,5 +1,6 @@
 import { FRIEND_MEMORY_DAYS, FRIEND_MEMORY_MAX_NOTES, FRIEND_MIN_USER_TURNS, MIN_USER_TURNS } from '../config';
-import { checkLevelUp, levelIndex } from '../curriculum/progress';
+import { checkLevelUp, levelIndex, levelProgress } from '../curriculum/progress';
+import { pickOpenerIdea } from '../curriculum/prompts';
 import { dueMistakes, LEARNED_STEP, reviewMistake, scheduleNew } from '../curriculum/srs';
 import { completeTopic, nextTopic } from '../curriculum/topics';
 import {
@@ -11,10 +12,21 @@ import type {
 
 export type PreparedLesson =
   | { kind: 'placement' }
-  | { kind: 'lesson'; level: Level; topic: Topic; warmup: Mistake[] };
+  | { kind: 'lesson'; level: Level; topic: Topic; warmup: Mistake[]; recentOpenings?: string[]; openerIdea?: string };
 
 export interface PreparedFriend {
-  kind: 'friend'; level: Level; memoryNotes: { at: string; note: string }[];
+  kind: 'friend'; level: Level; memoryNotes: { at: string; note: string }[]; recentOpenings?: string[];
+}
+
+/** Aynı türdeki son konuşmalarda asistanın ilk söylediği (tekrar etmemesi için istemde gösterilir). */
+export function recentOpenings(lessons: Lesson[], kind: SessionKind, max = 5): string[] {
+  return lessons
+    .filter((l) => l.kind === kind)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .map((l) => l.transcript.find((t) => t.role === 'model')?.text.trim() ?? '')
+    .filter((t) => t.length > 0)
+    .slice(0, max)
+    .map((t) => (t.length > 220 ? `${t.slice(0, 220)}…` : t));
 }
 
 export type Evaluate = (t: TranscriptTurn[], level: Level | null, kind: SessionKind) => Promise<Evaluation | null>;
@@ -22,18 +34,23 @@ export type Evaluate = (t: TranscriptTurn[], level: Level | null, kind: SessionK
 export async function prepareLesson(now: Date, opts: { placement?: boolean } = {}): Promise<PreparedLesson> {
   const p = await getProfile();
   if (!p.level || opts.placement) return { kind: 'placement' };
-  return { kind: 'lesson', level: p.level, topic: nextTopic(p), warmup: dueMistakes(await listMistakes(), now) };
+  const lessons = await listLessons();
+  return {
+    kind: 'lesson', level: p.level, topic: nextTopic(p, lessons), warmup: dueMistakes(await listMistakes(), now),
+    recentOpenings: recentOpenings(lessons, 'lesson'), openerIdea: pickOpenerIdea(),
+  };
 }
 
 export async function prepareFriend(now: Date): Promise<PreparedFriend> {
   const p = await getProfile();
   const since = new Date(now.getTime() - FRIEND_MEMORY_DAYS * 86_400_000).toISOString();
-  const notes = (await listLessons())
+  const lessons = await listLessons();
+  const notes = lessons
     .filter((l) => l.kind === 'friend' && l.counted && l.evaluation?.memoryNoteEn && l.startedAt >= since)
     .slice(0, FRIEND_MEMORY_MAX_NOTES) // listLessons en yeniden başlar
     .reverse()
     .map((l) => ({ at: l.startedAt, note: l.evaluation!.memoryNoteEn! }));
-  return { kind: 'friend', level: p.level ?? 'A1', memoryNotes: notes };
+  return { kind: 'friend', level: p.level ?? 'A1', memoryNotes: notes, recentOpenings: recentOpenings(lessons, 'friend') };
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -106,7 +123,7 @@ export async function finishLesson(args: {
   if (args.kind === 'placement') {
     if (ev) p = { ...p, level: ev.estimatedLevel, levelSince: now.toISOString() };
   } else if (args.kind === 'lesson') {
-    p = completeTopic(p);
+    p = completeTopic(p, args.topic?.id);
   }
 
   await addLesson(lesson);
@@ -123,6 +140,14 @@ export async function acceptLevelUp(now = new Date()): Promise<void> {
   const p = await getProfile();
   if (!p.pendingLevelUp) return;
   await saveProfile({ ...p, level: p.pendingLevelUp, levelSince: now.toISOString(), pendingLevelUp: null });
+}
+
+/** Ders sayısı tamamsa, puan hedefte olmasa da kullanıcı bir sonraki seviyeye kendisi geçebilir. */
+export async function chooseLevelUp(now = new Date()): Promise<void> {
+  const p = await getProfile();
+  const lp = levelProgress(p, await listLessons());
+  if (!lp?.next || !(lp.ready || lp.canChoose)) return;
+  await saveProfile({ ...p, level: lp.next, levelSince: now.toISOString(), pendingLevelUp: null });
 }
 
 export async function declineLevelUp(): Promise<void> {

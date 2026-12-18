@@ -28,8 +28,23 @@ test('checkLevelUp A2 with only 4 lessons → null', () => {
   expect(checkLevelUp(p, lessons([2, 2.8, 2.7, 2.9]))).toBeNull();
 });
 
-test('checkLevelUp A2 with one recent lesson at 2.4 → null', () => {
-  expect(checkLevelUp(p, lessons([3, 3, 3, 3.2, 2.4]))).toBeNull();
+test('an extra weaker lesson does not take away readiness (best 3 lessons count)', () => {
+  expect(checkLevelUp(p, lessons([3, 3, 3, 3.2, 2.4]))).toBe('B1');
+  expect(checkLevelUp(p, lessons([2, 2, 2.8, 2.7, 2.9, 2.1]))).toBe('B1');
+});
+
+test('checkLevelUp needs the best 3 lessons to reach the target', () => {
+  expect(checkLevelUp(p, lessons([2, 2, 2.8, 2.7, 2.4]))).toBeNull();
+});
+
+test('levelProgress score never drops after an extra lesson; canChoose after 5 lessons', () => {
+  const five = lessons([2, 2.2, 2.4, 2.5, 2.6]);
+  const a = levelProgress(p, five)!;
+  const b = levelProgress(p, [...five, ...lessons([2.0]).map((l) => ({ ...l, id: 'z', startedAt: '2026-12-30T00:00:00.000Z' }))])!;
+  expect(b.recentAvg).toBeCloseTo(a.recentAvg!);
+  expect(a.ready).toBe(false);
+  expect(a.canChoose).toBe(true);
+  expect(levelProgress(p, lessons([2.9, 2.9, 2.9, 2.9]))!.canChoose).toBe(false);
 });
 
 test('checkLevelUp at B2 → null', () => {

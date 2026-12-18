@@ -55,6 +55,8 @@ test("home shows today's topic title, streak and friend button when level is set
   click(r, 'Arkadaşınla konuş');
   expect(d.navigate).toHaveBeenCalledWith('#/friend');
   click(r, 'Bu konuyu atla');
+  expect(d.onSkip).not.toHaveBeenCalled(); // önce onay ister
+  click(r, 'Emin misin?');
   expect(d.onSkip).toHaveBeenCalledWith(TOPICS[9].id);
 });
 
@@ -337,7 +339,7 @@ describe('pause and hint', () => {
 describe('level path and progress', () => {
   const lp = {
     level: 'A2' as const, next: 'B1' as const, lessonsDone: 3, lessonsNeeded: 5,
-    recentAvg: 2.4, target: 2.75, minEach: 2.5, ready: false,
+    recentAvg: 2.4, target: 2.75, minEach: 2.5, ready: false, canChoose: false,
     criteria: { range: 2.2, accuracy: 2, fluency: 2.6, interaction: 2.8, coherence: 2.4 },
   };
 
@@ -346,9 +348,28 @@ describe('level path and progress', () => {
     renderHome(r, homeDeps({ levelPath: lp }));
     expect(r.textContent).toContain("B1'e giden yol");
     expect(r.textContent).toContain('3/5 ders');
-    expect(r.textContent).not.toContain('son 3 dersin ortalaması');
+    expect(r.textContent).not.toContain('en iyi 3 dersinin ortalaması');
     click(r, 'Nasıl seviye atlarım?');
-    expect(r.textContent).toContain('son 3 dersin ortalaması');
+    expect(r.textContent).toContain('en iyi 3 dersinin ortalaması');
+  });
+
+  test('after 5 lessons the learner can choose to move up even below the target', () => {
+    const r = root(); const onChooseLevelUp = vi.fn();
+    renderHome(r, homeDeps({ levelPath: { ...lp, lessonsDone: 5, canChoose: true }, onChooseLevelUp }));
+    click(r, "B1'e geç");
+    expect(onChooseLevelUp).toHaveBeenCalled();
+  });
+
+  test('progress shows skipped topics as coming back later, with undo', () => {
+    const r = root(); const onUnskip = vi.fn();
+    const a2 = TOPICS.filter((t) => t.level === 'A2');
+    renderProgress(r, {
+      profile: { ...defaultProfile(), level: 'A2', skipped: [a2[1].id] }, lessons: [], mistakes: [],
+      onExport: vi.fn(), onImport: vi.fn(), navigate: vi.fn(), onUnskip,
+    });
+    expect(r.textContent).toContain('atlandı, sonra gelecek');
+    click(r, 'geri al');
+    expect(onUnskip).toHaveBeenCalledWith(a2[1].id);
   });
 
   test('home at B2 says it is the top level', () => {

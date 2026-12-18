@@ -11,6 +11,7 @@ export interface ProgressDeps {
   profile: Profile; lessons: Lesson[]; mistakes: Mistake[];
   levelPath?: LevelProgress | null; now?: Date;
   onExport(): Promise<string>; onImport(text: string): Promise<void>; navigate(hash: string): void;
+  onUnskip?(topicId: string): void; onChooseLevelUp?(): void;
 }
 
 const dateTr = (iso: string) => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
@@ -26,15 +27,22 @@ function skillsCard(lp: LevelProgress): HTMLElement | null {
       bar((lp.criteria![c] - 1) / 4))));
 }
 
-function topicsCard(p: Profile, lessons: Lesson[]): HTMLElement | null {
+function topicsCard(p: Profile, lessons: Lesson[], onUnskip?: (id: string) => void): HTMLElement | null {
   if (!p.level) return null;
   const done = new Set(lessons.filter((l) => l.kind === 'lesson' && l.counted).map((l) => l.topicId));
-  const next = nextTopic(p).id;
+  const next = nextTopic(p, lessons).id;
   const list = TOPICS.filter((t) => t.level === p.level);
-  return h('section', { class: 'card' }, h('h3', {}, `${p.level} konuları`),
+  const doneCount = list.filter((t) => done.has(t.id)).length;
+  const tag = (t: typeof list[number]) => {
+    if (t.id === next) return h('span', { class: 'hint' }, done.has(t.id) ? ' · sıradaki (tekrar)' : ' · sıradaki');
+    if (done.has(t.id) || !p.skipped.includes(t.id)) return null;
+    return h('span', { class: 'hint' }, ' · atlandı, sonra gelecek ',
+      onUnskip && h('button', { class: 'link', onclick: () => onUnskip(t.id) }, 'geri al'));
+  };
+  return h('section', { class: 'card' }, h('h3', {}, `${p.level} konuları (${doneCount}/${list.length})`),
+    doneCount === list.length && h('p', { class: 'hint' }, 'Bu seviyenin tüm konularını yaptın. Şimdi en uzun süredir yapmadığın konudan başlayarak tekrar ediyoruz.'),
     h('ul', { class: 'topics' }, ...list.map((t) => h('li', {},
-      done.has(t.id) ? '✓ ' : t.id === next ? '▶ ' : '○ ', t.titleTr,
-      t.id === next ? h('span', { class: 'hint' }, ' · sıradaki') : p.skipped.includes(t.id) ? h('span', { class: 'hint' }, ' · atlandı') : null))));
+      done.has(t.id) ? '✓ ' : t.id === next ? '▶ ' : '○ ', t.titleTr, tag(t)))));
 }
 
 function mistakeBankCard(ms: Mistake[], now: Date): HTMLElement {
@@ -93,9 +101,9 @@ export function renderProgress(root: HTMLElement, d: ProgressDeps): void {
     h('section', { class: 'card' },
       h('p', {}, 'Şu anki seviyen: ', h('strong', {}, d.profile.level ?? 'henüz belirlenmedi')),
       h('p', {}, `Toplam ${counted.filter((l) => l.kind === 'lesson').length} ders, ${counted.filter((l) => l.kind === 'friend').length} arkadaş sohbeti.`)),
-    d.levelPath && levelPathCard(d.levelPath),
+    d.levelPath && levelPathCard(d.levelPath, d.onChooseLevelUp),
     d.levelPath && skillsCard(d.levelPath),
-    topicsCard(d.profile, d.lessons),
+    topicsCard(d.profile, d.lessons, d.onUnskip),
     mistakeBankCard(d.mistakes, d.now ?? new Date()),
     historyCard(d.lessons, d.navigate),
     h('section', { class: 'card' }, h('h3', {}, 'Seviye geçmişi'),
