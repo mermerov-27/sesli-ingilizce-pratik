@@ -5,6 +5,8 @@ export interface SettingsDeps {
   /** Kaydeder ve bağlantıyı test eder; gösterilecek sonuç metnini dönebilir. */
   onSave(key: string): void | Promise<string | void>;
   onTest?(): Promise<string>;
+  /** Değerlendirme modellerini tek tek dener. */
+  onTestEval?(): Promise<string>;
   navigate(hash: string): void;
   slowSpeech?: boolean;
   onSlowSpeech?(v: boolean): void;
@@ -30,6 +32,7 @@ export function renderSettings(root: HTMLElement, d: SettingsDeps): void {
       input,
       h('button', { class: 'primary', onclick: () => { const k = input.value.trim(); if (k) void run(d.onSave(k)); } }, 'Kaydet'),
       d.apiKey && d.onTest && h('button', { class: 'secondary', onclick: () => void run(d.onTest!()) }, 'Bağlantıyı test et'),
+      d.apiKey && d.onTestEval && h('button', { class: 'secondary', onclick: () => void run(d.onTestEval!()) }, 'Değerlendirmeyi test et'),
       result,
       h('p', { class: 'hint' }, 'Anahtar yalnızca bu telefonda saklanır.'),
     ),
@@ -49,5 +52,6 @@ export function renderSettings(root: HTMLElement, d: SettingsDeps): void {
       ),
       h('p', { class: 'warn' }, 'Önemli: Bu projeye faturalandırma (billing) bağlama ve aile planının kredilerini kullanma. Ücretsiz katman yeterli.'),
     ),
+    h('p', { class: 'hint' }, `Sürüm: ${__APP_VERSION__}`),
   );
 }

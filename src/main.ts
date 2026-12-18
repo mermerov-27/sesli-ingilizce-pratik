@@ -3,7 +3,7 @@ import { levelProgress, streakDays } from './curriculum/progress';
 import { nextTopic, skipTopic } from './curriculum/topics';
 import { createLessonController, realDeps } from './lesson/controller';
 import { acceptLevelUp, declineLevelUp, overridePlacement, prepareFriend, prepareLesson, reevaluateLesson } from './lesson/runLesson';
-import { evaluateTranscript, makeGeminiGenerate } from './assess/evaluate';
+import { evaluateTranscript, makeGeminiGenerate, probeTextModels, realTextCall, textModelChain } from './assess/evaluate';
 import { findWorkingLiveModel, type ProbeResult } from './live/probe';
 import {
   addLesson, exportAll, getApiKey, getLiveModel, getProfile, importAll, listLessons, listMistakes,
@@ -51,6 +51,7 @@ async function route(): Promise<void> {
       apiKey, navigate, slowSpeech, hasLevel, onSlowSpeech: (v) => void setSlowSpeech(v),
       onSave: async (k) => { await setApiKey(k); return test(k); },
       onTest: apiKey ? () => test(apiKey) : undefined,
+      onTestEval: apiKey ? async () => (await probeTextModels(await textModelChain(apiKey), realTextCall(apiKey))).join('\n') : undefined,
     });
     return;
   }

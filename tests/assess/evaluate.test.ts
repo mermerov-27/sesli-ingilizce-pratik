@@ -140,3 +140,11 @@ test('when the overall budget runs out, the reported error keeps the earlier mod
     expect(errs.at(-1)).toMatch(/timeout after 1000 ms[\s\S]*m1: timeout after 60000 ms/);
   } finally { vi.useRealTimers(); }
 });
+
+test('probeTextModels reports each model with its time or error', async () => {
+  const { probeTextModels } = await import('../../src/assess/evaluate');
+  const call = async (m: string) => { if (m === 'bad') throw new Error('404 gone'); return '{}'; };
+  const lines = await probeTextModels(['good', 'bad'], call, 1000);
+  expect(lines[0]).toMatch(/^good: OK \d+(\.\d)? sn$/);
+  expect(lines[1]).toMatch(/^bad: 404 gone/);
+});

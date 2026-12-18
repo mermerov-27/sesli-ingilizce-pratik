@@ -190,3 +190,30 @@ export function makeGeminiGenerate(
     throw new Error(errors.join('\n'));
   };
 }
+
+/** Ayarlar → "Değerlendirmeyi test et": her modeli küçük bir gerçek değerlendirmeyle dener, süreyi ya da hatayı gösterir. */
+export async function probeTextModels(models: string[], call: TextCall, timeoutMs = 60_000): Promise<string[]> {
+  const prompt = buildEvaluationPrompt([
+    { role: 'model', text: 'What did you do yesterday?', at: 0 },
+    { role: 'user', text: 'Yesterday I go to the market and buyed apples.', at: 1 },
+  ], 'A2', 'lesson');
+  const out: string[] = [];
+  for (const m of models) {
+    const t0 = Date.now();
+    try {
+      await withTimeout(call(m, prompt), timeoutMs);
+      out.push(`${m}: OK ${((Date.now() - t0) / 1000).toFixed(1)} sn`);
+    } catch (e) {
+      out.push(`${m}: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)} (${((Date.now() - t0) / 1000).toFixed(1)} sn)`);
+    }
+  }
+  return out;
+}
+
+/** Anahtarın listesinden bulunan modeller + sabit yedekler. */
+export async function textModelChain(apiKey: string): Promise<string[]> {
+  const found = await withTimeout(listModelsFn(apiKey)().then(pickTextModels), 15_000).catch(() => [] as string[]);
+  return [...found, ...TEXT_MODELS.filter((m) => !found.includes(m))];
+}
+
+export const realTextCall = (apiKey: string): TextCall => sdkCall(apiKey);

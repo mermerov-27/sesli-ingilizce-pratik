@@ -1,8 +1,14 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { execSync } from 'node:child_process';
+
+const version = (() => {
+  try { return execSync('git rev-parse --short HEAD').toString().trim(); } catch { return 'dev'; }
+})();
 
 export default defineConfig({
   base: './',
+  define: { __APP_VERSION__: JSON.stringify(`${new Date().toISOString().slice(0, 16).replace('T', ' ')} · ${version}`) },
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
