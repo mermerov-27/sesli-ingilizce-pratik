@@ -32,3 +32,23 @@ export async function discoverLiveModel(apiKey: string): Promise<string | null> 
     return null;
   }
 }
+
+/** Anahtarı REST ile dener; bağlantı hatalarını teşhis etmek için kısa bir özet döner. */
+export async function describeKeyCheck(list: () => Promise<ModelInfo[]>, liveModel: string): Promise<string> {
+  try {
+    const models = await list();
+    const listed = models.some((m) => m.name?.replace(/^models\//, '') === liveModel);
+    return `REST ok (${models.length} models), live model ${liveModel} listed: ${listed ? 'yes' : 'no'}`;
+  } catch (e) {
+    return `REST failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+export function listModelsFn(apiKey: string): () => Promise<ModelInfo[]> {
+  return async () => {
+    const ai = new GoogleGenAI({ apiKey });
+    const all: ModelInfo[] = [];
+    for await (const m of await ai.models.list()) all.push(m);
+    return all;
+  };
+}

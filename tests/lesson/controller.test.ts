@@ -114,3 +114,13 @@ test('idle is reported only after the player has drained', async () => {
   release();
   await vi.waitFor(() => expect(speakers).toContain('idle'));
 });
+
+test('a failed connect is annotated with a diagnosis', async () => {
+  const f = fakes();
+  f.deps.connect = async () => { throw new Error('Live connection failed before setup completed: WebSocket error'); };
+  (f.deps as { diagnose?: () => Promise<string> }).diagnose = async () => 'REST ok (12 models)';
+  const err = await createLessonController({ prepared: { kind: 'placement' }, apiKey: 'k', deps: f.deps }).catch((e) => e);
+  expect(err.message).toContain('WebSocket error');
+  expect(err.message).toContain('REST ok (12 models)');
+  expect(err.kind).toBe('network');
+});

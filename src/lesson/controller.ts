@@ -3,6 +3,7 @@ import { createPlayer as realCreatePlayer } from '../audio/player';
 import { evaluateTranscript, makeGeminiGenerate, type Generate } from '../assess/evaluate';
 import { buildFriendPrompt, buildLessonPrompt, buildPlacementPrompt, KICKOFF_TEXT, WRAP_UP_TEXT } from '../curriculum/prompts';
 import { LIVE_MODEL } from '../config';
+import { describeKeyCheck, listModelsFn } from '../live/models';
 import { defaultConnect, LiveError, LiveSession, type LiveConnectFn } from '../live/session';
 import type { LessonController } from '../ui/lesson';
 import { finishLesson, type PreparedFriend, type PreparedLesson } from './runLesson';
@@ -15,12 +16,15 @@ export interface ControllerDeps {
   liveModel?: string;
   /** Seçilen model bulunamayıp varsayılana dönüldüğünde çağrılır (kayıtlı modeli silmek için). */
   onModelFallback?: () => void;
+  /** Bağlantı kurulamazsa hatayı açıklamak için anahtarı ayrıca dener. */
+  diagnose?: () => Promise<string>;
 }
 
 export function realDeps(apiKey: string, liveModel?: string, onModelFallback?: () => void): ControllerDeps {
   return {
     startMic: realStartMic, createPlayer: realCreatePlayer,
     connect: defaultConnect(apiKey), generate: makeGeminiGenerate(apiKey), liveModel, onModelFallback,
+    diagnose: () => describeKeyCheck(listModelsFn(apiKey), liveModel ?? LIVE_MODEL),
   };
 }
 
@@ -58,6 +62,9 @@ export async function createLessonController(args: {
     mic?.stop();
     player.close();
     await session.end();
+    if (e instanceof LiveError && deps.diagnose) {
+      throw new LiveError(e.kind, `${e.message} | ${await deps.diagnose()}`);
+    }
     throw e;
   }
   session.sendText(KICKOFF_TEXT);

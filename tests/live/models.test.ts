@@ -13,3 +13,10 @@ test('picks the newest native-audio model that supports live', () => {
 test('returns null when no live audio model exists', () => {
   expect(pickLiveModel([{ name: 'models/gemini-flash', supportedActions: ['generateContent'] }])).toBeNull();
 });
+
+test('describeKeyCheck reports model count and whether the live model is listed', async () => {
+  const { describeKeyCheck } = await import('../../src/live/models');
+  const list = async () => [{ name: 'models/m-native-audio', supportedActions: ['bidiGenerateContent'] }, { name: 'models/x' }];
+  expect(await describeKeyCheck(list, 'm-native-audio')).toBe('REST ok (2 models), live model m-native-audio listed: yes');
+  expect(await describeKeyCheck(async () => { throw new Error('API key not valid'); }, 'm')).toBe('REST failed: API key not valid');
+});
