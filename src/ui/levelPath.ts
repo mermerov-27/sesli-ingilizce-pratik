@@ -18,8 +18,8 @@ export function levelPathCard(lp: LevelProgress): HTMLElement {
     return h('section', { class: 'card' }, h('h3', {}, 'Seviye yolu'),
       h('p', {}, `${lp.level}: uygulamadaki en üst seviyedesin. Derslerle pratik yapmaya devam et.`));
   }
-  const base = lp.target - 0.75;
-  const scoreFrac = lp.recentAvg === null ? 0 : (lp.recentAvg - base) / 0.75;
+  // 1 (A1 başı) → hedef: tüm ölçek; seviyenin altında kalınca da ilerleme görünsün.
+  const scoreFrac = lp.recentAvg === null ? 0 : (lp.recentAvg - 1) / (lp.target - 1);
   const how = h('p', { class: 'hint' });
   const howBtn = h('button', {
     class: 'link',

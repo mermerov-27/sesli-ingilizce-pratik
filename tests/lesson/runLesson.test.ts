@@ -156,3 +156,12 @@ test('prepareLesson can force a new placement even when a level is set', async (
   expect((await prepareLesson(new Date(), { placement: true })).kind).toBe('placement');
   expect((await prepareLesson(new Date())).kind).toBe('lesson');
 });
+
+test('a mistake already in the bank (not yet learned) is not added again', async () => {
+  await saveProfile({ ...defaultProfile(), level: 'A2' });
+  const topic = TOPICS.find((t) => t.level === 'A2')!;
+  await finishLesson({ ...base, kind: 'lesson', level: 'A2', topic, transcript: turns(4), evaluate: async () => ev() });
+  await finishLesson({ ...base, kind: 'lesson', level: 'A2', topic, transcript: turns(4), evaluate: async () => ev() });
+  await finishLesson({ ...base, kind: 'friend', level: 'A2', transcript: turns(4), evaluate: async () => ev() });
+  expect(await listMistakes()).toHaveLength(1);
+});

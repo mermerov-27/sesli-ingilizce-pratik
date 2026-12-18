@@ -1,6 +1,6 @@
 import { FRIEND_MEMORY_DAYS, FRIEND_MEMORY_MAX_NOTES, FRIEND_MIN_USER_TURNS, MIN_USER_TURNS } from '../config';
 import { checkLevelUp, levelIndex } from '../curriculum/progress';
-import { dueMistakes, reviewMistake, scheduleNew } from '../curriculum/srs';
+import { dueMistakes, LEARNED_STEP, reviewMistake, scheduleNew } from '../curriculum/srs';
 import { completeTopic, nextTopic } from '../curriculum/topics';
 import {
   addLesson, getProfile, listLessons, listMistakes, putMistakes, saveProfile,
@@ -73,8 +73,10 @@ export async function finishLesson(args: {
   if (ev) {
     // Isınma hatalarını gözden geçir; tekrarlananlar başa döner, yeni olarak eklenmez.
     const reviewed = args.warmup.map((m) => reviewMistake(m, !ev.mistakes.some((e) => isRepeat(m, e)), now));
+    // Bankada zaten bekleyen (öğrenilmemiş) aynı hata tekrar eklenmez.
+    const pending = (await listMistakes()).filter((m) => m.step < LEARNED_STEP);
     const fresh = ev.mistakes
-      .filter((e) => !args.warmup.some((m) => isRepeat(m, e)))
+      .filter((e) => !args.warmup.some((m) => isRepeat(m, e)) && !pending.some((m) => isRepeat(m, e)))
       .map((e) => scheduleNew(e, now, lesson.id));
     await putMistakes([...reviewed, ...fresh]);
   }
