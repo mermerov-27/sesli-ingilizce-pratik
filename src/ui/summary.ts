@@ -42,7 +42,9 @@ export function renderSummary(root: HTMLElement, d: SummaryDeps): void {
   }
   if (!ev) {
     mount(root, h('section', { class: 'card' },
-      h('h2', {}, 'Ders bitti'), h('p', {}, 'Değerlendirme yapılamadı, ders kaydedildi.'), home(d)));
+      h('h2', {}, 'Ders bitti'), h('p', {}, 'Değerlendirme yapılamadı, ders kaydedildi.'),
+      lesson.evaluationError && h('p', { class: 'hint' }, `Teknik ayrıntı: ${lesson.evaluationError}`),
+      home(d)));
     return;
   }
   const top = ev.top3.map((i) => ev.mistakes[i]).filter(Boolean);

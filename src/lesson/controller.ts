@@ -6,6 +6,7 @@ import { LIVE_MODEL } from '../config';
 import { describeKeyCheck, listModelsFn } from '../live/models';
 import { defaultConnect, LiveError, LiveSession, type LiveConnectFn } from '../live/session';
 import type { LessonController } from '../ui/lesson';
+import { addLesson } from '../storage/db';
 import { finishLesson, type PreparedFriend, type PreparedLesson } from './runLesson';
 
 export interface ControllerDeps {
@@ -82,6 +83,7 @@ export async function createLessonController(args: {
         mic?.stop();
         const transcript = await session.end();
         player.close();
+        let evalError: string | undefined;
         const lesson = await finishLesson({
           kind: prepared.kind,
           level: prepared.kind === 'placement' ? null : prepared.level,
@@ -90,8 +92,9 @@ export async function createLessonController(args: {
           transcript,
           startedAt: startedAt.toISOString(),
           endedAt: new Date().toISOString(),
-          evaluate: (t, level, kind) => evaluateTranscript(t, level, kind, deps.generate),
+          evaluate: (t, level, kind) => evaluateTranscript(t, level, kind, deps.generate, undefined, (m) => { evalError = m; }),
         });
+        if (lesson.counted && !lesson.evaluation && evalError) await addLesson({ ...lesson, evaluationError: evalError });
         return lesson.id;
       })();
       return endPromise;

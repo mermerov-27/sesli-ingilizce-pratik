@@ -26,6 +26,8 @@ export interface Lesson {
   id: string; kind: SessionKind; topicId?: string; level: Level | null;
   startedAt: string; endedAt: string; transcript: TranscriptTurn[];
   evaluation: Evaluation | null; counted: boolean;
+  /** Değerlendirme yapılamadıysa nedeni (teşhis için). */
+  evaluationError?: string;
 }
 export interface Profile {
   level: Level | null; topicIndex: Record<Level, number>; skipped: string[];

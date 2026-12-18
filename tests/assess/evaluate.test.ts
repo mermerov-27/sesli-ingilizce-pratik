@@ -77,3 +77,29 @@ test('makeGeminiGenerate falls back to the next text model when one is unavailab
   expect(await gen('p')).toBe('{"ok":1}');
   expect(tried).toEqual(['a', 'b', 'b']); // çalışan model hatırlanır
 });
+
+test('evaluateTranscript gives up after the overall time budget', async () => {
+  vi.useFakeTimers();
+  try {
+    const p = evaluateTranscript(turns, 'A2', 'lesson', () => new Promise<string>(() => {}), 90_000);
+    await vi.advanceTimersByTimeAsync(90_001);
+    expect(await p).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+test('makeGeminiGenerate moves on when a model call hangs', async () => {
+  vi.useFakeTimers();
+  try {
+    const { makeGeminiGenerate } = await import('../../src/assess/evaluate');
+    const call = async (model: string) => (model === 'slow' ? new Promise<string>(() => {}) : 'ok');
+    const p = makeGeminiGenerate('k', ['slow', 'fast'], call, 30_000)('x');
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(await p).toBe('ok');
+  } finally { vi.useRealTimers(); }
+});
+
+test('evaluateTranscript reports why it failed', async () => {
+  const errs: string[] = [];
+  await evaluateTranscript(turns, 'A2', 'lesson', async () => { throw new Error('models/x is not found'); }, 90_000, (m) => errs.push(m));
+  expect(errs.at(-1)).toContain('models/x is not found');
+});

@@ -65,6 +65,7 @@ export async function finishLesson(args: {
     return lesson;
   }
 
+  await addLesson(lesson); // değerlendirme takılsa bile konuşma kaybolmasın
   lesson.evaluation = await args.evaluate(args.transcript, args.level, args.kind);
   const ev = lesson.evaluation;
   let p = await getProfile();

@@ -143,3 +143,10 @@ test('friend chats are ignored by level-up but counted in streak', async () => {
   expect(checkLevelUp(p, friends)).toBeNull();
   expect(streakDays(friends, now)).toBe(6);
 });
+
+test('the transcript is saved before evaluation finishes', async () => {
+  await saveProfile({ ...defaultProfile(), level: 'A2' });
+  void finishLesson({ ...base, kind: 'lesson', level: 'A2', topic: TOPICS[9], transcript: turns(4), evaluate: () => new Promise(() => {}) });
+  await vi.waitFor(async () => expect(await listLessons()).toHaveLength(1));
+  expect((await listLessons())[0].transcript).toHaveLength(8);
+});

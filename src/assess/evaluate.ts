@@ -101,18 +101,34 @@ export function parseEvaluation(raw: string): Evaluation {
   return ev;
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timeout after ${ms} ms`)), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
 export async function evaluateTranscript(
-  t: TranscriptTurn[], level: Level | null, kind: SessionKind, generate: Generate,
+  t: TranscriptTurn[], level: Level | null, kind: SessionKind, generate: Generate, budgetMs = 90_000,
+  onError: (message: string) => void = () => {},
 ): Promise<Evaluation | null> {
   const prompt = buildEvaluationPrompt(t, level, kind);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      return parseEvaluation(await generate(prompt));
-    } catch {
-      // bir kez yeniden dene
+  const run = async (): Promise<Evaluation | null> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return parseEvaluation(await generate(prompt));
+      } catch (e) {
+        onError(e instanceof Error ? e.message : String(e)); // bir kez yeniden dene
+      }
     }
+    return null;
+  };
+  try {
+    return await withTimeout(run(), budgetMs);
+  } catch (e) {
+    onError(e instanceof Error ? e.message : String(e));
+    return null;
   }
-  return null;
 }
 
 export type TextCall = (model: string, prompt: string) => Promise<string>;
@@ -130,13 +146,15 @@ function sdkCall(apiKey: string): TextCall {
 }
 
 /** Sırayla metin modellerini dener; ilk çalışanı hatırlar. */
-export function makeGeminiGenerate(apiKey: string, models: string[] = TEXT_MODELS, call: TextCall = sdkCall(apiKey)): Generate {
+export function makeGeminiGenerate(
+  apiKey: string, models: string[] = TEXT_MODELS, call: TextCall = sdkCall(apiKey), callTimeoutMs = 40_000,
+): Generate {
   let start = 0;
   return async (prompt) => {
     let lastErr: unknown;
     for (let i = start; i < models.length; i++) {
       try {
-        const out = await call(models[i], prompt);
+        const out = await withTimeout(call(models[i], prompt), callTimeoutMs);
         start = i;
         return out;
       } catch (e) {

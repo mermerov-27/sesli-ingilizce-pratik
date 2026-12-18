@@ -267,3 +267,9 @@ test('settings can re-run the connection test for a saved key', async () => {
   click(r, 'Bağlantıyı test et');
   await vi.waitFor(() => expect(r.textContent).toContain('Sonuç X'));
 });
+
+test('summary shows why evaluation failed', () => {
+  const r = root();
+  renderSummary(r, { lesson: { ...makeLesson({ evaluation: null }), evaluationError: 'timeout after 40000 ms' }, navigate: vi.fn(), onOverride: vi.fn() });
+  expect(r.textContent).toContain('timeout after 40000 ms');
+});
