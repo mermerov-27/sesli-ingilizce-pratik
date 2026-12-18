@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import {
-  prepareLesson, prepareFriend, finishLesson, acceptLevelUp, declineLevelUp, overridePlacement,
+  prepareLesson, prepareFriend, finishLesson, acceptLevelUp, declineLevelUp, overridePlacement, reevaluateLesson,
 } from '../../src/lesson/runLesson';
 import {
   _resetDbForTests, getProfile, saveProfile, listLessons, listMistakes, putMistakes, addLesson, defaultProfile,
@@ -164,4 +164,26 @@ test('a mistake already in the bank (not yet learned) is not added again', async
   await finishLesson({ ...base, kind: 'lesson', level: 'A2', topic, transcript: turns(4), evaluate: async () => ev() });
   await finishLesson({ ...base, kind: 'friend', level: 'A2', transcript: turns(4), evaluate: async () => ev() });
   expect(await listMistakes()).toHaveLength(1);
+});
+
+test('reevaluateLesson fills in a failed placement evaluation and sets the level', async () => {
+  const l = await finishLesson({ ...base, kind: 'placement', level: null, transcript: turns(4), evaluate: async () => null });
+  expect((await getProfile()).level).toBeNull();
+  const again = await reevaluateLesson(l.id, async () => ev({ estimatedLevel: 'B1' }), now);
+  expect(again.evaluation?.estimatedLevel).toBe('B1');
+  expect((await getProfile()).level).toBe('B1');
+  expect((await listLessons())[0].evaluation).not.toBeNull();
+  expect(await listMistakes()).toHaveLength(1);
+});
+
+test('reevaluateLesson does not advance the topic again and keeps the error when it fails', async () => {
+  await saveProfile({ ...defaultProfile(), level: 'A2' });
+  const topic = TOPICS.find((t) => t.level === 'A2')!;
+  const l = await finishLesson({ ...base, kind: 'lesson', level: 'A2', topic, transcript: turns(4), evaluate: async () => null });
+  expect((await getProfile()).topicIndex.A2).toBe(1);
+  const failed = await reevaluateLesson(l.id, async () => null, now);
+  expect(failed.evaluation).toBeNull();
+  const ok = await reevaluateLesson(l.id, async () => ev(), now);
+  expect(ok.evaluation).not.toBeNull();
+  expect((await getProfile()).topicIndex.A2).toBe(1);
 });

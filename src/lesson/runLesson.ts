@@ -48,6 +48,37 @@ function isRepeat(old: Mistake, e: EvaluatedMistake): boolean {
 const newId = () =>
   globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
+async function saveMistakes(ev: Evaluation, warmup: Mistake[], lessonId: string, now: Date): Promise<void> {
+  // Isınma hatalarını gözden geçir; tekrarlananlar başa döner, yeni olarak eklenmez.
+  const reviewed = warmup.map((m) => reviewMistake(m, !ev.mistakes.some((e) => isRepeat(m, e)), now));
+  // Bankada zaten bekleyen (öğrenilmemiş) aynı hata tekrar eklenmez.
+  const pending = (await listMistakes()).filter((m) => m.step < LEARNED_STEP);
+  const fresh = ev.mistakes
+    .filter((e) => !warmup.some((m) => isRepeat(m, e)) && !pending.some((m) => isRepeat(m, e)))
+    .map((e) => scheduleNew(e, now, lessonId));
+  await putMistakes([...reviewed, ...fresh]);
+}
+
+/** Değerlendirmesi yapılamamış kayıtlı bir dersi yeniden değerlendirir (konu ilerlemesi tekrarlanmaz). */
+export async function reevaluateLesson(id: string, evaluate: Evaluate, now = new Date()): Promise<Lesson> {
+  const lesson = (await listLessons()).find((l) => l.id === id);
+  if (!lesson) throw new Error('Ders bulunamadı.');
+  if (!lesson.counted || lesson.evaluation) return lesson;
+  const ev = await evaluate(lesson.transcript, lesson.level, lesson.kind);
+  if (!ev) return lesson;
+  const updated: Lesson = { ...lesson, evaluation: ev, evaluationError: undefined };
+  await saveMistakes(ev, [], lesson.id, now);
+  await addLesson(updated);
+  let p = await getProfile();
+  if (lesson.kind === 'placement') p = { ...p, level: ev.estimatedLevel, levelSince: now.toISOString() };
+  if (lesson.kind === 'lesson') {
+    const up = checkLevelUp(p, await listLessons());
+    if (up) p = { ...p, pendingLevelUp: up };
+  }
+  await saveProfile(p);
+  return updated;
+}
+
 export async function finishLesson(args: {
   kind: SessionKind; level: Level | null; topic?: Topic; warmup: Mistake[];
   transcript: TranscriptTurn[]; startedAt: string; endedAt: string; evaluate: Evaluate; now?: Date;
@@ -70,16 +101,7 @@ export async function finishLesson(args: {
   const ev = lesson.evaluation;
   let p = await getProfile();
 
-  if (ev) {
-    // Isınma hatalarını gözden geçir; tekrarlananlar başa döner, yeni olarak eklenmez.
-    const reviewed = args.warmup.map((m) => reviewMistake(m, !ev.mistakes.some((e) => isRepeat(m, e)), now));
-    // Bankada zaten bekleyen (öğrenilmemiş) aynı hata tekrar eklenmez.
-    const pending = (await listMistakes()).filter((m) => m.step < LEARNED_STEP);
-    const fresh = ev.mistakes
-      .filter((e) => !args.warmup.some((m) => isRepeat(m, e)) && !pending.some((m) => isRepeat(m, e)))
-      .map((e) => scheduleNew(e, now, lesson.id));
-    await putMistakes([...reviewed, ...fresh]);
-  }
+  if (ev) await saveMistakes(ev, args.warmup, lesson.id, now);
 
   if (args.kind === 'placement') {
     if (ev) p = { ...p, level: ev.estimatedLevel, levelSince: now.toISOString() };

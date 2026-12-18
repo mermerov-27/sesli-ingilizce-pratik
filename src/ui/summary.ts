@@ -8,6 +8,8 @@ import { CRITERION_TR, scoreToLevel } from './labels';
 export interface SummaryDeps {
   lesson: Lesson; navigate(hash: string): void; onOverride(level: Level): void;
   levelPath?: LevelProgress | null;
+  /** Değerlendirmesi yapılamamış dersi yeniden değerlendirir. */
+  onReevaluate?(): Promise<void>;
 }
 
 /** "Konuşmayı gör": tüm konuşma metni, isteyince açılır. */
@@ -25,6 +27,18 @@ const correction = (m: Evaluation['mistakes'][number]) => h('li', { class: 'corr
   h('div', {}, h('span', { class: 'label' }, 'Doğrusu: '), h('strong', {}, m.correct)),
   m.natural && m.natural !== m.correct && h('div', {}, h('span', { class: 'label' }, 'Daha doğal: '), m.natural),
 );
+
+function reevalButton(d: SummaryDeps): HTMLElement {
+  const btn: HTMLButtonElement = h('button', {
+    class: 'primary',
+    onclick: async () => {
+      btn.disabled = true;
+      btn.textContent = 'Değerlendiriliyor…';
+      try { await d.onReevaluate!(); } finally { btn.disabled = false; btn.textContent = 'Tekrar değerlendir'; }
+    },
+  }, 'Tekrar değerlendir');
+  return btn;
+}
 
 const home = (d: SummaryDeps) => h('button', { class: 'primary', onclick: () => d.navigate('#/') }, 'Ana ekrana dön');
 
@@ -58,6 +72,7 @@ export function renderSummary(root: HTMLElement, d: SummaryDeps): void {
     mount(root, h('section', { class: 'card' },
       h('h2', {}, 'Ders bitti'), h('p', {}, 'Değerlendirme yapılamadı, ders kaydedildi.'),
       lesson.evaluationError && h('p', { class: 'hint' }, `Teknik ayrıntı: ${lesson.evaluationError}`),
+      d.onReevaluate && reevalButton(d),
       home(d)),
       lesson.transcript.length > 0 && transcriptCard(lesson.transcript));
     return;

@@ -404,3 +404,11 @@ test('settings offers slower speech and a new level test', () => {
   click(r, 'Seviyemi yeniden belirle');
   expect(navigate).toHaveBeenCalledWith('#/placement');
 });
+
+test('a lesson without evaluation offers to evaluate it again', async () => {
+  const r = root(); const onReevaluate = vi.fn(async () => {});
+  renderSummary(r, { lesson: makeLesson({ evaluation: null, evaluationError: 'x' }), navigate: vi.fn(), onOverride: vi.fn(), onReevaluate });
+  click(r, 'Tekrar değerlendir');
+  expect(r.textContent).toContain('Değerlendiriliyor');
+  await vi.waitFor(() => expect(onReevaluate).toHaveBeenCalled());
+});

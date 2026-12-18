@@ -60,3 +60,12 @@ export function listModelsFn(apiKey: string): () => Promise<ModelInfo[]> {
     return all;
   };
 }
+
+/** Değerlendirme için metin modelleri: generateContent destekleyen kararlı flash modelleri, en yeni önce. */
+export function pickTextModels(models: ModelInfo[]): string[] {
+  return models
+    .filter((m) => m.name && m.supportedActions?.includes('generateContent'))
+    .map((m) => m.name!.replace(/^models\//, ''))
+    .filter((id) => /^gemini-\d+(\.\d+)*-flash(-lite)?$/.test(id))
+    .sort((a, b) => cmp(version(b), version(a)) || (a.endsWith('-lite') ? 1 : 0) - (b.endsWith('-lite') ? 1 : 0));
+}

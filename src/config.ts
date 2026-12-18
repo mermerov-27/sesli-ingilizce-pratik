@@ -2,7 +2,7 @@
 // listeleyip en yeni yerel ses (Live) modelini seçebilir (bkz. live/models.ts).
 export const LIVE_MODEL = 'gemini-live-1';
 /** Değerlendirme için denenecek metin modelleri (ilk çalışan kullanılır). */
-export const TEXT_MODELS = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+export const TEXT_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
 
 export const LESSON_MAX_MS = 15 * 60_000;
 export const LESSON_WARN_MS = 13 * 60_000;

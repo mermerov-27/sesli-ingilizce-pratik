@@ -72,7 +72,7 @@ test('makeGeminiGenerate falls back to the next text model when one is unavailab
     if (model === 'a') throw new Error('models/a is not found');
     return '{"ok":1}';
   };
-  const gen = makeGeminiGenerate('k', ['a', 'b', 'c'], call);
+  const gen = makeGeminiGenerate('k', ['a', 'b', 'c'], call, 40_000, async () => []);
   expect(await gen('p')).toBe('{"ok":1}');
   expect(await gen('p')).toBe('{"ok":1}');
   expect(tried).toEqual(['a', 'b', 'b']); // çalışan model hatırlanır
@@ -92,7 +92,7 @@ test('makeGeminiGenerate moves on when a model call hangs', async () => {
   try {
     const { makeGeminiGenerate } = await import('../../src/assess/evaluate');
     const call = async (model: string) => (model === 'slow' ? new Promise<string>(() => {}) : 'ok');
-    const p = makeGeminiGenerate('k', ['slow', 'fast'], call, 30_000)('x');
+    const p = makeGeminiGenerate('k', ['slow', 'fast'], call, 30_000, async () => [])('x');
     await vi.advanceTimersByTimeAsync(30_001);
     expect(await p).toBe('ok');
   } finally { vi.useRealTimers(); }
@@ -102,4 +102,20 @@ test('evaluateTranscript reports why it failed', async () => {
   const errs: string[] = [];
   await evaluateTranscript(turns, 'A2', 'lesson', async () => { throw new Error('models/x is not found'); }, 90_000, (m) => errs.push(m));
   expect(errs.at(-1)).toContain('models/x is not found');
+});
+
+test('makeGeminiGenerate tries models found in the key\'s model list first', async () => {
+  const { makeGeminiGenerate } = await import('../../src/assess/evaluate');
+  const tried: string[] = [];
+  const call = async (m: string) => { tried.push(m); if (m !== 'found-1') throw new Error(`${m} gone`); return 'ok'; };
+  const gen = makeGeminiGenerate('k', ['static-a'], call, 1000, async () => ['found-1']);
+  expect(await gen('p')).toBe('ok');
+  expect(tried).toEqual(['found-1']);
+});
+
+test('makeGeminiGenerate reports every model\'s error when all fail', async () => {
+  const { makeGeminiGenerate } = await import('../../src/assess/evaluate');
+  const call = async (m: string) => { throw new Error(`${m} gone`); };
+  const gen = makeGeminiGenerate('k', ['a', 'b'], call, 1000, async () => { throw new Error('list failed'); });
+  await expect(gen('p')).rejects.toThrow(/a: a gone[\s\S]*b: b gone/);
 });

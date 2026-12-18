@@ -48,3 +48,18 @@ test('describeKeyCheck lists all model names when none supports live', async () 
   const list = async () => [{ name: 'models/a', supportedActions: ['generateContent'] }, { name: 'models/b' }];
   expect(await describeKeyCheck(list, 'x')).toBe('REST ok (2 models), live model x listed: no; bidi: none; all: a, b');
 });
+
+test('pickTextModels: stable flash models that support generateContent, newest first, lite after full', async () => {
+  const { pickTextModels } = await import('../../src/live/models');
+  const gc = ['generateContent'];
+  expect(pickTextModels([
+    { name: 'models/gemini-2.5-flash', supportedActions: gc },
+    { name: 'models/gemini-3.5-flash-lite', supportedActions: gc },
+    { name: 'models/gemini-3.5-flash', supportedActions: gc },
+    { name: 'models/gemini-3.6-flash-preview-11-2026', supportedActions: gc },
+    { name: 'models/gemini-3.8-live', supportedActions: ['bidiGenerateContent'] },
+    { name: 'models/gemini-3.5-flash-tts', supportedActions: gc },
+    { name: 'models/gemini-3.5-flash-image', supportedActions: gc },
+    { name: 'models/gemini-3.5-pro', supportedActions: gc },
+  ])).toEqual(['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash']);
+});

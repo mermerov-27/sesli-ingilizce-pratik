@@ -57,3 +57,4 @@ input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #3341
 .history .link { text-align: left; padding: 4px 0; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
 .check input { width: auto; margin: 0; }
+.captions:empty { display: none; }

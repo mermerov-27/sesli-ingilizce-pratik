@@ -1,3 +1,4 @@
+import { listModelsFn, pickTextModels } from '../live/models';
 import { GoogleGenAI } from '@google/genai';
 import { TEXT_MODELS } from '../config';
 import type {
@@ -145,22 +146,29 @@ function sdkCall(apiKey: string): TextCall {
   };
 }
 
-/** Sırayla metin modellerini dener; ilk çalışanı hatırlar. */
+/** Sırayla metin modellerini dener: önce anahtarın model listesinde bulunanlar, sonra sabit liste; ilk çalışanı hatırlar. */
 export function makeGeminiGenerate(
   apiKey: string, models: string[] = TEXT_MODELS, call: TextCall = sdkCall(apiKey), callTimeoutMs = 40_000,
+  discover: () => Promise<string[]> = async () => pickTextModels(await listModelsFn(apiKey)()),
 ): Generate {
+  let chain: string[] | null = null;
   let start = 0;
   return async (prompt) => {
-    let lastErr: unknown;
-    for (let i = start; i < models.length; i++) {
+    if (!chain) {
+      const found = await withTimeout(discover(), 15_000).catch(() => [] as string[]);
+      chain = [...found, ...models.filter((m) => !found.includes(m))];
+    }
+    const errors: string[] = [];
+    for (let i = start; i < chain.length; i++) {
       try {
-        const out = await withTimeout(call(models[i], prompt), callTimeoutMs);
+        const out = await withTimeout(call(chain[i], prompt), callTimeoutMs);
         start = i;
         return out;
       } catch (e) {
-        lastErr = e;
+        errors.push(`${chain[i]}: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`);
       }
     }
-    throw lastErr;
+    start = 0;
+    throw new Error(errors.join('\n'));
   };
 }

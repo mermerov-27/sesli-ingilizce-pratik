@@ -2,10 +2,11 @@ import './ui/style.css';
 import { levelProgress, streakDays } from './curriculum/progress';
 import { nextTopic, skipTopic } from './curriculum/topics';
 import { createLessonController, realDeps } from './lesson/controller';
-import { acceptLevelUp, declineLevelUp, overridePlacement, prepareFriend, prepareLesson } from './lesson/runLesson';
+import { acceptLevelUp, declineLevelUp, overridePlacement, prepareFriend, prepareLesson, reevaluateLesson } from './lesson/runLesson';
+import { evaluateTranscript, makeGeminiGenerate } from './assess/evaluate';
 import { findWorkingLiveModel, type ProbeResult } from './live/probe';
 import {
-  exportAll, getApiKey, getLiveModel, getProfile, importAll, listLessons, listMistakes,
+  addLesson, exportAll, getApiKey, getLiveModel, getProfile, importAll, listLessons, listMistakes,
   saveProfile, setApiKey, setLiveModel, getSlowSpeech, setSlowSpeech,
 } from './storage/db';
 import { renderHome } from './ui/home';
@@ -68,6 +69,13 @@ async function route(): Promise<void> {
     if (!lesson) return navigate('#/');
     renderSummary(root, {
       lesson, navigate, levelPath: levelProgress(await getProfile(), lessons),
+      onReevaluate: apiKey && lesson.counted && !lesson.evaluation ? async () => {
+        let err: string | undefined;
+        const gen = makeGeminiGenerate(apiKey);
+        const l = await reevaluateLesson(id, (t, lv, k) => evaluateTranscript(t, lv, k, gen, undefined, (m) => { err = m; }));
+        if (!l.evaluation && err) await addLesson({ ...l, evaluationError: err });
+        void route();
+      } : undefined,
       onOverride: async (level) => { await overridePlacement(level); navigate('#/'); },
     });
     return;
