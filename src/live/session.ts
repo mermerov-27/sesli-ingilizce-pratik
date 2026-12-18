@@ -74,6 +74,7 @@ export class LiveSession {
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private nudges = 0;
   private turnGen = 0;
+  private lastCloseDetail = '';
   private readonly t0 = Date.now();
 
   constructor(private opts: {
@@ -90,9 +91,10 @@ export class LiveSession {
       this.conn = await this.open();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      console.warn('[live] connect failed', msg);
-      const k = classifyClose(0, msg);
-      throw new LiveError(k === 'drop' ? 'network' : k, msg);
+      console.warn('[live] connect failed', msg, this.lastCloseDetail);
+      const full = this.lastCloseDetail ? `${msg} (${this.lastCloseDetail})` : msg;
+      const k = classifyClose(0, full);
+      throw new LiveError(k === 'drop' ? 'network' : k, full);
     }
   }
 
@@ -184,7 +186,9 @@ export class LiveSession {
   }
 
   private handleClose(e: CloseEvent): void {
+    this.lastCloseDetail = `code ${e.code}: ${e.reason || '(no reason)'}`;
     if (this.ending || this.failed) return;
+    if (!this.conn) return; // bağlanırken kapandı: start() hatası bunu taşır
     this.clearSilence();
     const kind = classifyClose(e.code, e.reason ?? '');
     const detail = `code ${e.code}: ${e.reason || '(no reason)'}`;

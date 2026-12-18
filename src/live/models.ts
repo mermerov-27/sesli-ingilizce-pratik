@@ -42,8 +42,11 @@ export async function discoverLiveModel(apiKey: string): Promise<string | null> 
 export async function describeKeyCheck(list: () => Promise<ModelInfo[]>, liveModel: string): Promise<string> {
   try {
     const models = await list();
-    const listed = models.some((m) => m.name?.replace(/^models\//, '') === liveModel);
-    return `REST ok (${models.length} models), live model ${liveModel} listed: ${listed ? 'yes' : 'no'}`;
+    const id = (m: ModelInfo) => m.name?.replace(/^models\//, '') ?? '?';
+    const listed = models.some((m) => id(m) === liveModel);
+    const bidi = models.filter((m) => m.supportedActions?.includes('bidiGenerateContent')).map(id);
+    const base = `REST ok (${models.length} models), live model ${liveModel} listed: ${listed ? 'yes' : 'no'}; bidi: ${bidi.join(', ') || 'none'}`;
+    return bidi.length ? base : `${base}; all: ${models.map(id).join(', ')}`;
   } catch (e) {
     return `REST failed: ${e instanceof Error ? e.message : String(e)}`;
   }

@@ -17,7 +17,7 @@ test('returns null when no live audio model exists', () => {
 test('describeKeyCheck reports model count and whether the live model is listed', async () => {
   const { describeKeyCheck } = await import('../../src/live/models');
   const list = async () => [{ name: 'models/m-native-audio', supportedActions: ['bidiGenerateContent'] }, { name: 'models/x' }];
-  expect(await describeKeyCheck(list, 'm-native-audio')).toBe('REST ok (2 models), live model m-native-audio listed: yes');
+  expect(await describeKeyCheck(list, 'm-native-audio')).toBe('REST ok (2 models), live model m-native-audio listed: yes; bidi: m-native-audio');
   expect(await describeKeyCheck(async () => { throw new Error('API key not valid'); }, 'm')).toBe('REST failed: API key not valid');
 });
 
@@ -41,4 +41,10 @@ test('falls back to name matching when no model lists bidiGenerateContent', () =
 test('default live model is no longer the retired 2.5 preview', async () => {
   const { LIVE_MODEL } = await import('../../src/config');
   expect(LIVE_MODEL).toBe('gemini-live-1');
+});
+
+test('describeKeyCheck lists all model names when none supports live', async () => {
+  const { describeKeyCheck } = await import('../../src/live/models');
+  const list = async () => [{ name: 'models/a', supportedActions: ['generateContent'] }, { name: 'models/b' }];
+  expect(await describeKeyCheck(list, 'x')).toBe('REST ok (2 models), live model x listed: no; bidi: none; all: a, b');
 });

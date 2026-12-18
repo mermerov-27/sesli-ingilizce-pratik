@@ -193,3 +193,12 @@ test('network errors carry the close code and reason for diagnosis', async () =>
   expect(msgs[0]).toContain('1011');
   expect(msgs[0]).toContain('Internal error occurred.');
 });
+
+test('start() error includes the close code seen before setup', async () => {
+  const s = new LiveSession({ apiKey: 'k', systemPrompt: 'sys', connect: async (p) => {
+    p.callbacks.onclose?.({ code: 1008, reason: 'Policy violation' } as CloseEvent);
+    throw new Error('Live connection failed before setup completed: WebSocket error');
+  } });
+  const err = await s.start().catch((e) => e);
+  expect(err.message).toContain('code 1008: Policy violation');
+});
