@@ -7,6 +7,12 @@ export interface LessonController {
   onSpeaker: (who: 'user' | 'model' | 'idle') => void;
   onTurn: (t: TranscriptTurn) => void;
   onError: (e: Error) => void;
+  /** Mikrofonu ve bağlantıyı kapatır; konuşma kaldığı yerde bekler. */
+  pause(): void;
+  /** Aynı konuşmaya geri döner. */
+  resume(): Promise<void>;
+  /** Öğrenci takıldığında öğretmenden kısa bir ipucu ister. */
+  hint(): void;
   /** Kapanış düzeltmelerini ister (yalnızca ders/seviye belirleme). */
   wrapUp(): void;
   /** Oturumu kapatır, kaydeder, değerlendirir; ders kimliğini döner. */
@@ -57,7 +63,9 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
   let speaker: 'user' | 'model' | 'idle' = 'idle';
   let idlesToSkip = 0;
   let modelSpokeAfterWrap = false;
-  let t0 = 0;
+  let activeMs = 0; // duraklatmalar hariç geçen süre
+  let runningSince: number | null = null;
+  let paused = false;
   let tick: ReturnType<typeof setInterval> | null = null;
   let wrapTimer: ReturnType<typeof setTimeout> | null = null;
   let wakeLock: WakeLockSentinelLike | null = null;
@@ -69,12 +77,17 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
   };
   const releaseWakeLock = () => { void wakeLock?.release().catch(() => {}); wakeLock = null; };
   const onVisible = async () => {
-    if (document.visibilityState === 'visible' && ctrl && !ending && !disposed && !wakeLock) wakeLock = await requestWakeLock();
+    // Uygulamadan çıkınca / ekran kapanınca konuşma kendiliğinden duraklar.
+    if (document.visibilityState === 'hidden') { pause(); return; }
+    if (ctrl && !ending && !disposed && !paused && !wakeLock) wakeLock = await requestWakeLock();
   };
+
+  const elapsed = () => activeMs + (runningSince === null ? 0 : Date.now() - runningSince);
 
   const finish = async () => {
     if (ending || !ctrl) return;
     ending = true;
+    paused = false;
     stopTimers();
     releaseWakeLock();
     status.textContent = 'Kaydediliyor ve değerlendiriliyor…';
@@ -100,6 +113,54 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
     wrapTimer = setTimeout(() => void finish(), WRAP_TIMEOUT_MS);
   };
 
+  const runningActions = () => {
+    mount(actions,
+      h('button', { class: 'secondary', onclick: () => ctrl?.hint() }, 'İpucu'),
+      h('button', { class: 'secondary', onclick: pause }, 'Duraklat'),
+      h('button', { class: 'danger', onclick: () => (isFriend ? void finish() : wrapUp()) }, isFriend ? 'Bitir' : 'Dersi bitir'));
+  };
+
+  function pause(): void {
+    if (!ctrl || paused || ending || wrapping) return;
+    paused = true;
+    if (runningSince !== null) activeMs += Date.now() - runningSince;
+    runningSince = null;
+    ctrl.pause();
+    releaseWakeLock();
+    orb.className = 'orb paused';
+    status.textContent = 'Duraklatıldı. Hazır olduğunda devam et; konuşma kaldığı yerden sürecek.';
+    detail.textContent = '';
+    pausedActions();
+  }
+
+  const pausedActions = (label = 'Devam et') => mount(actions,
+    h('button', { class: 'primary big', onclick: () => void resume() }, label),
+    h('button', { class: 'secondary', onclick: () => void finish() }, 'Bitir ve kaydet'));
+
+  async function resume(): Promise<void> {
+    if (!ctrl || !paused || ending) return;
+    status.textContent = 'Yeniden bağlanıyor…';
+    detail.textContent = '';
+    mount(actions);
+    try {
+      await ctrl.resume();
+    } catch (e) {
+      if (disposed || ending) return;
+      status.textContent = errorMessageTr(e);
+      const raw = e instanceof Error ? e.message : String(e);
+      if (raw && raw !== (e as { kind?: string }).kind) detail.textContent = `Teknik ayrıntı: ${raw}`;
+      pausedActions('Tekrar dene');
+      return;
+    }
+    if (disposed || ending) return;
+    paused = false;
+    runningSince = Date.now();
+    orb.className = 'orb idle';
+    status.textContent = 'Devam ediyoruz…';
+    void requestWakeLock().then((w) => { if (disposed || ending || paused) void w?.release().catch(() => {}); else wakeLock = w; });
+    runningActions();
+  }
+
   const showError = (e: unknown, retry: boolean) => {
     status.textContent = errorMessageTr(e);
     const raw = e instanceof Error ? e.message : String(e);
@@ -112,13 +173,14 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
 
   function attach(c: LessonController): void {
     ctrl = c;
-    t0 = Date.now();
+    runningSince = Date.now();
     void requestWakeLock().then((w) => {
       if (disposed || ending) void w?.release().catch(() => {});
       else wakeLock = w;
     });
     c.onSpeaker = (who) => {
       speaker = who;
+      if (paused) return;
       orb.className = `orb ${who}`;
       if (!ending && !wrapping) status.textContent = who === 'user' ? 'Seni dinliyor…' : who === 'model' ? 'Konuşuyor…' : 'Senin sıran';
       if (!wrapping) return;
@@ -145,9 +207,10 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
       }, () => {});
     };
     status.textContent = 'Dinliyor…';
-    mount(actions, h('button', { class: 'danger', onclick: () => (isFriend ? void finish() : wrapUp()) }, isFriend ? 'Bitir' : 'Dersi bitir'));
+    runningActions();
     tick = setInterval(() => {
-      const ms = Date.now() - t0;
+      if (paused) return;
+      const ms = elapsed();
       const m = Math.floor(ms / 60_000); const s = Math.floor((ms % 60_000) / 1000);
       timer.textContent = `${m}:${String(s).padStart(2, '0')}${ms >= LESSON_WARN_MS && !isFriend ? ' · 2 dakika kaldı' : ''}`;
       if (ms >= LESSON_MAX_MS) {

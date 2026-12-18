@@ -124,3 +124,27 @@ test('a failed connect is annotated with a diagnosis', async () => {
   expect(err.message).toContain('REST ok (12 models)');
   expect(err.kind).toBe('network');
 });
+
+test('pause stops the mic and playback; resume restarts the mic and reconnects', async () => {
+  await saveProfile({ ...defaultProfile(), level: 'A2' });
+  const f = fakes();
+  const interrupt = vi.fn();
+  f.deps.createPlayer = () => ({ play: vi.fn(), interrupt, close: f.playerClose, isPlaying: () => false, whenDrained: () => Promise.resolve() });
+  const topic = TOPICS.find((t) => t.id === 'a2-ordering')!;
+  const c = await createLessonController({ prepared: { kind: 'lesson', level: 'A2', topic, warmup: [] }, apiKey: 'k', deps: f.deps });
+  c.pause();
+  expect(f.micStop).toHaveBeenCalledTimes(1);
+  expect(interrupt).toHaveBeenCalled();
+  await c.resume();
+  expect(f.deps.startMic).toHaveBeenCalledTimes(2);
+  expect(f.models).toHaveLength(2);
+  await c.end();
+  expect(f.micStop).toHaveBeenCalledTimes(2);
+});
+
+test('hint asks the tutor for a short example sentence', async () => {
+  const f = fakes();
+  const c = await createLessonController({ prepared: { kind: 'friend', level: 'A2', memoryNotes: [] }, apiKey: 'k', deps: f.deps });
+  c.hint();
+  expect(f.texts.at(-1)).toMatch(/stuck/);
+});

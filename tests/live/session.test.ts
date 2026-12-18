@@ -202,3 +202,69 @@ test('start() error includes the close code seen before setup', async () => {
   const err = await s.start().catch((e) => e);
   expect(err.message).toContain('code 1008: Policy violation');
 });
+
+describe('pause / resume', () => {
+  test('pause closes the connection, drops audio and stops the silence nudge', async () => {
+    const { s, conns } = setup();
+    const errors = vi.fn(); s.onError = errors;
+    await s.start();
+    conns[0].msg(modelSays('Hi')); conns[0].msg(turnDone);
+    await vi.advanceTimersByTimeAsync(0);
+    s.pause();
+    expect(conns[0].closed).toBe(true);
+    s.sendAudio(new Int16Array([1]).buffer);
+    expect(conns[0].sent).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(conns[0].texts).not.toContain(SILENCE_NUDGE_TEXT);
+    expect(errors).not.toHaveBeenCalled();
+    expect(s.isPaused).toBe(true);
+  });
+
+  test('resume reconnects with the last resumption handle and tells the tutor the learner is back', async () => {
+    const { s, conns } = setup();
+    await s.start();
+    conns[0].msg({ sessionResumptionUpdate: { resumable: true, newHandle: 'H1' } } as LiveServerMessage);
+    s.pause();
+    await s.resume();
+    expect(conns).toHaveLength(2);
+    expect(conns[1].params.config.sessionResumption).toEqual({ handle: 'H1' });
+    expect(conns[1].texts.some((t) => /back/i.test(t))).toBe(true);
+    s.sendAudio(new Int16Array([1]).buffer);
+    expect(conns[1].sent).toHaveLength(1);
+    expect(s.isPaused).toBe(false);
+  });
+
+  test('if the handle is rejected, resume starts fresh and passes the recent conversation', async () => {
+    const conns: FakeConn[] = [];
+    let n = 0;
+    const connect: LiveConnectFn = async (params) => {
+      n++;
+      if (n === 2) throw new Error('session not found');
+      const c = new FakeConn(params); conns.push(c); return c;
+    };
+    const s = new LiveSession({ apiKey: 'k', systemPrompt: 'sys', connect });
+    await s.start();
+    conns[0].msg(modelSays('What did you eat?')); conns[0].msg(turnDone);
+    conns[0].msg(userSays('I ate pasta'));
+    conns[0].msg({ sessionResumptionUpdate: { resumable: true, newHandle: 'H1' } } as LiveServerMessage);
+    s.pause();
+    await s.resume();
+    expect(conns).toHaveLength(2);
+    expect(conns[1].params.config.sessionResumption).toEqual({});
+    const ctx = conns[1].texts.join('\n');
+    expect(ctx).toContain('I ate pasta');
+    expect(ctx).toContain('What did you eat?');
+    const t = await s.end();
+    expect(t.map((x) => x.text)).toEqual(['What did you eat?', 'I ate pasta']);
+  });
+
+  test('end while paused returns the transcript without reconnecting', async () => {
+    const { s, conns } = setup();
+    await s.start();
+    conns[0].msg(userSays('hello'));
+    s.pause();
+    const t = await s.end();
+    expect(conns).toHaveLength(1);
+    expect(t.map((x) => x.text)).toEqual(['hello']);
+  });
+});

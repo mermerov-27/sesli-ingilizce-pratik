@@ -1,6 +1,6 @@
 import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
 import { LIVE_MODEL, MAX_CONSECUTIVE_NUDGES, SILENCE_NUDGE_MS } from '../config';
-import { SILENCE_NUDGE_TEXT } from '../curriculum/prompts';
+import { buildResumeContext, RESUME_TEXT, SILENCE_NUDGE_TEXT } from '../curriculum/prompts';
 import { arrayBufferToBase64, base64ToArrayBuffer } from '../audio/player';
 import type { TranscriptTurn } from '../types';
 
@@ -72,6 +72,7 @@ export class LiveSession {
   private reconnected = false;
   private ending = false;
   private failed = false;
+  private paused = false;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private nudges = 0;
   private turnGen = 0;
@@ -100,12 +101,57 @@ export class LiveSession {
   }
 
   sendAudio(buf: ArrayBuffer): void {
-    if (this.ending || this.failed) return;
+    if (this.ending || this.failed || this.paused) return;
     this.conn?.sendRealtimeInput({ audio: { data: arrayBufferToBase64(buf), mimeType: 'audio/pcm;rate=16000' } });
   }
 
   sendText(text: string): void {
+    if (this.paused) return;
     this.conn?.sendRealtimeInput({ text });
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  /** Bağlantıyı kapatır (devam anahtarı saklanır); ses ve sessizlik dürtmesi durur. */
+  pause(): void {
+    if (this.paused || this.ending || this.failed) return;
+    this.paused = true;
+    this.clearSilence();
+    this.turnGen++; // bekleyen 'idle' bildirimini iptal et
+    this.flushUser();
+    this.flushModel();
+    const c = this.conn;
+    this.conn = null; // handleClose bunu beklenen kapanış sayar
+    try { c?.close(); } catch { /* zaten kapalı */ }
+  }
+
+  /** Aynı konuşmaya geri bağlanır; anahtar reddedilirse son konuşmayla yeni oturum açar. */
+  async resume(): Promise<void> {
+    if (!this.paused || this.ending || this.failed) return;
+    let resumed = false;
+    let conn: LiveConnection;
+    try {
+      if (!this.handle) throw new Error('no handle');
+      conn = await this.open();
+      resumed = true;
+    } catch {
+      this.handle = undefined;
+      try {
+        conn = await this.open();
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        const k = classifyClose(0, msg);
+        throw new LiveError(k === 'drop' ? 'network' : k, msg);
+      }
+    }
+    if (this.ending) { try { conn.close(); } catch { /* yok */ } return; }
+    this.conn = conn;
+    this.paused = false;
+    this.reconnected = false;
+    this.nudges = 0;
+    this.sendText(resumed ? RESUME_TEXT : buildResumeContext(this.turns));
   }
 
   async end(): Promise<TranscriptTurn[]> {

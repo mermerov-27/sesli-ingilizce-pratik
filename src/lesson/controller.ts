@@ -1,7 +1,7 @@
 import { startMic as realStartMic } from '../audio/mic';
 import { createPlayer as realCreatePlayer } from '../audio/player';
 import { evaluateTranscript, makeGeminiGenerate, type Generate } from '../assess/evaluate';
-import { buildFriendPrompt, buildLessonPrompt, buildPlacementPrompt, KICKOFF_TEXT, WRAP_UP_TEXT } from '../curriculum/prompts';
+import { buildFriendPrompt, buildLessonPrompt, buildPlacementPrompt, HINT_TEXT, KICKOFF_TEXT, WRAP_UP_TEXT } from '../curriculum/prompts';
 import { LIVE_MODEL } from '../config';
 import { describeKeyCheck, listModelsFn } from '../live/models';
 import { defaultConnect, LiveError, LiveSession, type LiveConnectFn } from '../live/session';
@@ -75,6 +75,26 @@ export async function createLessonController(args: {
     onSpeaker: () => {},
     onTurn: () => {},
     onError: () => {},
+    pause() {
+      session.pause();
+      mic?.stop();
+      mic = null;
+      player.interrupt();
+    },
+    async resume() {
+      if (!session.isPaused) return;
+      mic = await deps.startMic((buf) => session.sendAudio(buf));
+      try {
+        await session.resume();
+      } catch (e) {
+        mic.stop();
+        mic = null;
+        throw e;
+      }
+    },
+    hint() {
+      session.sendText(HINT_TEXT);
+    },
     wrapUp() {
       if (prepared.kind !== 'friend') session.sendText(WRAP_UP_TEXT);
     },

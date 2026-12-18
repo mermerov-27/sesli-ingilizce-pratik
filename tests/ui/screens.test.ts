@@ -110,6 +110,9 @@ function fakeController(): LessonController & { fire: { speaker(w: 'user' | 'mod
     onTurn: () => {},
     onError: (_: Error) => {},
     wrapUp: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(async () => {}),
+    hint: vi.fn(),
     end: vi.fn(async () => 'lesson-1'),
     fire: { speaker: (w: 'user' | 'model' | 'idle') => c.onSpeaker(w), error: (e: Error) => c.onError(e) },
   };
@@ -272,4 +275,61 @@ test('summary shows why evaluation failed', () => {
   const r = root();
   renderSummary(r, { lesson: { ...makeLesson({ evaluation: null }), evaluationError: 'timeout after 40000 ms' }, navigate: vi.fn(), onOverride: vi.fn() });
   expect(r.textContent).toContain('timeout after 40000 ms');
+});
+
+describe('pause and hint', () => {
+  async function started(kind: 'lesson' | 'friend' = 'lesson') {
+    const r = root(); const c = fakeController(); const navigate = vi.fn();
+    renderLesson(r, { kind, title: 'X', start: async () => c, navigate });
+    click(r, 'Başla');
+    await vi.waitFor(() => expect(r.textContent).toContain('Duraklat'));
+    return { r, c, navigate };
+  }
+
+  test('Duraklat pauses the conversation and Devam et resumes it', async () => {
+    const { r, c } = await started();
+    click(r, 'Duraklat');
+    expect(c.pause).toHaveBeenCalledTimes(1);
+    expect(r.textContent).toContain('Duraklatıldı');
+    expect(r.textContent).toContain('Devam et');
+    click(r, 'Devam et');
+    await vi.waitFor(() => expect(c.resume).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(r.textContent).toContain('Duraklat'));
+    expect(r.textContent).not.toContain('Duraklatıldı');
+  });
+
+  test('a failed resume shows the error and lets the learner try again or finish', async () => {
+    const { r, c } = await started();
+    c.resume = vi.fn(async () => { throw new LiveError('network', 'x'); });
+    click(r, 'Duraklat');
+    click(r, 'Devam et');
+    await vi.waitFor(() => expect(r.textContent).toContain('Tekrar dene'));
+    expect(r.textContent).toContain('Bitir');
+  });
+
+  test('leaving the app (page hidden) pauses automatically', async () => {
+    const { r, c } = await started();
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    expect(c.pause).toHaveBeenCalledTimes(1);
+    expect(r.textContent).toContain('Devam et');
+  });
+
+  test('the lesson clock does not run while paused', async () => {
+    vi.useFakeTimers();
+    try {
+      const { r, c } = await started();
+      click(r, 'Duraklat');
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      expect(c.wrapUp).not.toHaveBeenCalled();
+      expect(c.end).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  test('İpucu asks the tutor for a hint', async () => {
+    const { r, c } = await started();
+    click(r, 'İpucu');
+    expect(c.hint).toHaveBeenCalledTimes(1);
+  });
 });

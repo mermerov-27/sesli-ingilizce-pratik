@@ -103,3 +103,15 @@ export function buildFriendPrompt(args: { level: Level; now: Date; memoryNotes: 
   lines.push('', SHARED_RULES);
   return lines.join('\n');
 }
+
+/** Duraklatmadan dönüldüğünde (aynı oturum devam ediyor). */
+export const RESUME_TEXT = '(The learner paused for a moment and is back now. Welcome them back in one short sentence and continue where you left off.)';
+
+/** Devam anahtarı geçersizse yeni oturuma son konuşmayı aktarır. */
+export function buildResumeContext(turns: { role: 'user' | 'model'; text: string }[]): string {
+  const recent = turns.slice(-12).map((t) => `${t.role === 'user' ? 'Learner' : 'You'}: ${t.text}`).join('\n');
+  return `(We were interrupted and the learner is back. This is the conversation so far:\n${recent}\nWelcome them back in one short sentence and continue naturally from there. Do not start over.)`;
+}
+
+/** "İpucu" düğmesi: öğrenci ne diyeceğini bilemiyor. */
+export const HINT_TEXT = '(The learner is stuck and does not know what to say. Help with a very short hint: give one simple example sentence they could say right now, at their level, then wait for them to try.)';

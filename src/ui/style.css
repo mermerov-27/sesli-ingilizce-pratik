@@ -34,6 +34,7 @@ input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #3341
 .orb.model { background: var(--accent); animation: pulse 1s infinite alternate; }
 .orb.user { background: var(--friend); transform: scale(1.08); }
 .orb.error { background: var(--danger); }
+.orb.paused { background: #475569; opacity: .5; }
 @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.1); } }
 .status { font-size: 1.1rem; min-height: 1.5em; }
 .timer { color: var(--muted); font-variant-numeric: tabular-nums; }
