@@ -1,7 +1,7 @@
 import { startMic as realStartMic } from '../audio/mic';
 import { createPlayer as realCreatePlayer } from '../audio/player';
 import { evaluateTranscript, makeGeminiGenerate, type Generate } from '../assess/evaluate';
-import { buildFriendPrompt, buildLessonPrompt, buildPlacementPrompt, HINT_TEXT, KICKOFF_TEXT, WRAP_UP_TEXT } from '../curriculum/prompts';
+import { buildFriendPrompt, buildLessonPrompt, buildPlacementPrompt, HINT_TEXT, KICKOFF_TEXT, SLOW_SPEECH_RULE, WRAP_UP_TEXT } from '../curriculum/prompts';
 import { LIVE_MODEL } from '../config';
 import { describeKeyCheck, listModelsFn } from '../live/models';
 import { defaultConnect, LiveError, LiveSession, type LiveConnectFn } from '../live/session';
@@ -19,10 +19,13 @@ export interface ControllerDeps {
   onModelFallback?: () => void;
   /** Bağlantı kurulamazsa hatayı açıklamak için anahtarı ayrıca dener. */
   diagnose?: () => Promise<string>;
+  /** Ayarlardaki "Daha yavaş konuşsun". */
+  slowSpeech?: boolean;
 }
 
-export function realDeps(apiKey: string, liveModel?: string, onModelFallback?: () => void): ControllerDeps {
+export function realDeps(apiKey: string, liveModel?: string, onModelFallback?: () => void, slowSpeech = false): ControllerDeps {
   return {
+    slowSpeech,
     startMic: realStartMic, createPlayer: realCreatePlayer,
     connect: defaultConnect(apiKey), generate: makeGeminiGenerate(apiKey), liveModel, onModelFallback,
     diagnose: () => describeKeyCheck(listModelsFn(apiKey), liveModel ?? LIVE_MODEL),
@@ -44,7 +47,9 @@ export async function createLessonController(args: {
   const startedAt = new Date();
   const player = deps.createPlayer();
   const makeSession = (model?: string) => new LiveSession({
-    apiKey: args.apiKey, systemPrompt: systemPrompt(prepared, startedAt), connect: deps.connect, model,
+    apiKey: args.apiKey,
+    systemPrompt: systemPrompt(prepared, startedAt) + (deps.slowSpeech ? `\n\n${SLOW_SPEECH_RULE}` : ''),
+    connect: deps.connect, model,
     waitForPlayback: () => player.whenDrained(),
   });
   let session = makeSession(deps.liveModel);

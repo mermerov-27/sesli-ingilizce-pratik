@@ -150,3 +150,9 @@ test('the transcript is saved before evaluation finishes', async () => {
   await vi.waitFor(async () => expect(await listLessons()).toHaveLength(1));
   expect((await listLessons())[0].transcript).toHaveLength(8);
 });
+
+test('prepareLesson can force a new placement even when a level is set', async () => {
+  await saveProfile({ ...defaultProfile(), level: 'A2' });
+  expect((await prepareLesson(new Date(), { placement: true })).kind).toBe('placement');
+  expect((await prepareLesson(new Date())).kind).toBe('lesson');
+});

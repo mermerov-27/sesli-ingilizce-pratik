@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import {
   getProfile, saveProfile, addLesson, listLessons, putMistakes, listMistakes,
-  getApiKey, setApiKey, exportAll, importAll, ImportError, _resetDbForTests,
+  getApiKey, setApiKey, exportAll, importAll, ImportError, _resetDbForTests, getSlowSpeech, setSlowSpeech,
 } from '../../src/storage/db';
 import { makeLesson, makeMistake } from '../helpers/fixtures';
 
@@ -102,4 +102,10 @@ test('importAll rejects unknown lesson kinds and non-numeric topic indexes', asy
   const json = JSON.parse(await exportAll());
   await expect(importAll(JSON.stringify({ ...json, lessons: [{ ...makeLesson(), kind: 'quiz' }] }))).rejects.toThrow(ImportError);
   await expect(importAll(JSON.stringify({ ...json, profile: { ...json.profile, topicIndex: { A1: 'x', A2: 0, B1: 0, B2: 0 } } }))).rejects.toThrow(ImportError);
+});
+
+test('slow speech preference defaults to off and persists', async () => {
+  expect(await getSlowSpeech()).toBe(false);
+  await setSlowSpeech(true);
+  expect(await getSlowSpeech()).toBe(true);
 });

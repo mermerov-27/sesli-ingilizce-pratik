@@ -394,3 +394,13 @@ describe('level path and progress', () => {
     expect(r.textContent).toContain("B1'e giden yol");
   });
 });
+
+test('settings offers slower speech and a new level test', () => {
+  const r = root(); const navigate = vi.fn(); const onSlowSpeech = vi.fn();
+  renderSettings(r, { apiKey: 'k1234', onSave: vi.fn(), navigate, slowSpeech: false, onSlowSpeech, hasLevel: true });
+  const box = r.querySelector('input[type=checkbox]') as HTMLInputElement;
+  box.checked = true; box.dispatchEvent(new Event('change'));
+  expect(onSlowSpeech).toHaveBeenCalledWith(true);
+  click(r, 'Seviyemi yeniden belirle');
+  expect(navigate).toHaveBeenCalledWith('#/placement');
+});

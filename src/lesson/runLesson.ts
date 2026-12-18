@@ -19,9 +19,9 @@ export interface PreparedFriend {
 
 export type Evaluate = (t: TranscriptTurn[], level: Level | null, kind: SessionKind) => Promise<Evaluation | null>;
 
-export async function prepareLesson(now: Date): Promise<PreparedLesson> {
+export async function prepareLesson(now: Date, opts: { placement?: boolean } = {}): Promise<PreparedLesson> {
   const p = await getProfile();
-  if (!p.level) return { kind: 'placement' };
+  if (!p.level || opts.placement) return { kind: 'placement' };
   return { kind: 'lesson', level: p.level, topic: nextTopic(p), warmup: dueMistakes(await listMistakes(), now) };
 }
 

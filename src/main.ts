@@ -6,7 +6,7 @@ import { acceptLevelUp, declineLevelUp, overridePlacement, prepareFriend, prepar
 import { findWorkingLiveModel, type ProbeResult } from './live/probe';
 import {
   exportAll, getApiKey, getLiveModel, getProfile, importAll, listLessons, listMistakes,
-  saveProfile, setApiKey, setLiveModel,
+  saveProfile, setApiKey, setLiveModel, getSlowSpeech, setSlowSpeech,
 } from './storage/db';
 import { renderHome } from './ui/home';
 import { renderLesson } from './ui/lesson';
@@ -43,8 +43,11 @@ async function route(): Promise<void> {
       }
       return `Hiçbir ses modeline bağlanılamadı. Teknik ayrıntı:\n${formatProbe(results)}`;
     };
+    const slowSpeech = await getSlowSpeech();
+    const hasLevel = !!(await getProfile()).level;
+    if (gen !== routeGen) return;
     renderSettings(root, {
-      apiKey, navigate,
+      apiKey, navigate, slowSpeech, hasLevel, onSlowSpeech: (v) => void setSlowSpeech(v),
       onSave: async (k) => { await setApiKey(k); return test(k); },
       onTest: apiKey ? () => test(apiKey) : undefined,
     });
@@ -69,16 +72,17 @@ async function route(): Promise<void> {
     });
     return;
   }
-  if ((hash === '#/lesson' || hash === '#/friend') && apiKey) {
+  if ((hash === '#/lesson' || hash === '#/friend' || hash === '#/placement') && apiKey) {
     const now = new Date();
-    const prepared = hash === '#/friend' ? await prepareFriend(now) : await prepareLesson(now);
+    const prepared = hash === '#/friend' ? await prepareFriend(now) : await prepareLesson(now, { placement: hash === '#/placement' });
+    const slowSpeech = await getSlowSpeech();
     const title = prepared.kind === 'friend' ? 'Arkadaşın' : prepared.kind === 'placement' ? 'Seviye belirleme' : prepared.topic.titleTr;
     const liveModel = (await getLiveModel()) || undefined;
     if (gen !== routeGen) return;
     cleanup = renderLesson(root, {
       kind: prepared.kind, title, navigate,
       start: () => createLessonController({
-        prepared, apiKey, deps: realDeps(apiKey, liveModel, () => void setLiveModel('')),
+        prepared, apiKey, deps: realDeps(apiKey, liveModel, () => void setLiveModel(''), slowSpeech),
       }),
     });
     return;

@@ -6,6 +6,10 @@ export interface SettingsDeps {
   onSave(key: string): void | Promise<string | void>;
   onTest?(): Promise<string>;
   navigate(hash: string): void;
+  slowSpeech?: boolean;
+  onSlowSpeech?(v: boolean): void;
+  /** Seviye belirlenmişse "Seviyemi yeniden belirle" gösterilir. */
+  hasLevel?: boolean;
 }
 
 export function renderSettings(root: HTMLElement, d: SettingsDeps): void {
@@ -16,6 +20,8 @@ export function renderSettings(root: HTMLElement, d: SettingsDeps): void {
     const t = await p;
     result.textContent = t || '';
   };
+  const slow = h('input', { type: 'checkbox', checked: !!d.slowSpeech });
+  slow.addEventListener('change', () => d.onSlowSpeech?.(slow.checked));
   mount(root,
     h('header', { class: 'top' }, h('button', { class: 'link', onclick: () => d.navigate('#/') }, '← Geri'), h('h1', {}, 'Ayarlar')),
     h('section', { class: 'card' },
@@ -26,6 +32,13 @@ export function renderSettings(root: HTMLElement, d: SettingsDeps): void {
       d.apiKey && d.onTest && h('button', { class: 'secondary', onclick: () => void run(d.onTest!()) }, 'Bağlantıyı test et'),
       result,
       h('p', { class: 'hint' }, 'Anahtar yalnızca bu telefonda saklanır.'),
+    ),
+    h('section', { class: 'card' },
+      h('h3', {}, 'Konuşma'),
+      h('label', { class: 'check' }, slow, ' Daha yavaş konuşsun'),
+      h('p', { class: 'hint' }, 'Öğretmen ve arkadaşın daha yavaş ve tane tane konuşur. Bir sonraki konuşmada geçerli olur.'),
+      d.hasLevel && h('button', { class: 'secondary', onclick: () => d.navigate('#/placement') }, 'Seviyemi yeniden belirle'),
+      d.hasLevel && h('p', { class: 'hint' }, 'Kısa bir sohbetle seviyeni yeniden ölçer. Geçmişin ve hataların silinmez.'),
     ),
     h('section', { class: 'card' },
       h('h3', {}, 'Anahtar nasıl alınır?'),

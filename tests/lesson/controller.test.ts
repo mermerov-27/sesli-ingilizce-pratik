@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { createLessonController } from '../../src/lesson/controller';
 import { _resetDbForTests, listLessons, saveProfile, defaultProfile } from '../../src/storage/db';
 import { MicError } from '../../src/audio/mic';
-import { WRAP_UP_TEXT, KICKOFF_TEXT } from '../../src/curriculum/prompts';
+import { WRAP_UP_TEXT, KICKOFF_TEXT, SLOW_SPEECH_RULE } from '../../src/curriculum/prompts';
 import { LIVE_MODEL } from '../../src/config';
 import type { LiveConnectFn, LiveConnectParams } from '../../src/live/session';
 import { TOPICS } from '../../src/curriculum/topics';
@@ -147,4 +147,10 @@ test('hint asks the tutor for a short example sentence', async () => {
   const c = await createLessonController({ prepared: { kind: 'friend', level: 'A2', memoryNotes: [] }, apiKey: 'k', deps: f.deps });
   c.hint();
   expect(f.texts.at(-1)).toMatch(/stuck/);
+});
+
+test('slow speech adds a pacing rule to the system prompt', async () => {
+  const f = fakes();
+  await createLessonController({ prepared: { kind: 'friend', level: 'A2', memoryNotes: [] }, apiKey: 'k', deps: { ...f.deps, slowSpeech: true } });
+  expect(f.params.config.systemInstruction).toContain(SLOW_SPEECH_RULE);
 });

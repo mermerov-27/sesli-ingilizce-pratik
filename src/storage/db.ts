@@ -76,6 +76,14 @@ export async function setApiKey(k: string): Promise<void> {
   await (await db()).put('kv', k, 'apiKey');
 }
 
+export async function getSlowSpeech(): Promise<boolean> {
+  return ((await (await db()).get('kv', 'slowSpeech')) as boolean | undefined) ?? false;
+}
+
+export async function setSlowSpeech(v: boolean): Promise<void> {
+  await (await db()).put('kv', v, 'slowSpeech');
+}
+
 export async function getLiveModel(): Promise<string | null> {
   const m = (await (await db()).get('kv', 'liveModel')) as string | undefined;
   return m ?? null;
@@ -149,10 +157,12 @@ export async function importAll(json: string): Promise<void> {
   const kv = tx.objectStore('kv');
   const apiKey = await kv.get('apiKey');
   const liveModel = await kv.get('liveModel');
+  const slowSpeech = await kv.get('slowSpeech');
   await Promise.all([kv.clear(), tx.objectStore('lessons').clear(), tx.objectStore('mistakes').clear()]);
   await kv.put(profile, 'profile');
   if (apiKey !== undefined) await kv.put(apiKey, 'apiKey');
   if (liveModel !== undefined) await kv.put(liveModel, 'liveModel');
+  if (slowSpeech !== undefined) await kv.put(slowSpeech, 'slowSpeech');
   for (const l of lessons) await tx.objectStore('lessons').put(l);
   for (const m of mistakes) await tx.objectStore('mistakes').put(m);
   await tx.done;

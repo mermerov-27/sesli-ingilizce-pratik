@@ -55,3 +55,4 @@ input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #3341
 .topics li { padding: 4px 0; }
 .history li { padding: 2px 0; }
 .history .link { text-align: left; padding: 4px 0; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 1rem; }

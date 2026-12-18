@@ -115,3 +115,6 @@ export function buildResumeContext(turns: { role: 'user' | 'model'; text: string
 
 /** "İpucu" düğmesi: öğrenci ne diyeceğini bilemiyor. */
 export const HINT_TEXT = '(The learner is stuck and does not know what to say. Help with a very short hint: give one simple example sentence they could say right now, at their level, then wait for them to try.)';
+
+/** Ayarlar → "Daha yavaş konuşsun". */
+export const SLOW_SPEECH_RULE = 'Pacing: the learner asked you to speak more slowly. Speak noticeably slower than normal, pronounce every word clearly, and pause briefly between sentences.';
