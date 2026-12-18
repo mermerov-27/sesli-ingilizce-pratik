@@ -1,5 +1,5 @@
 import { listModelsFn, pickTextModels } from '../live/models';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { TEXT_MODELS } from '../config';
 import type {
   Evaluation, EvaluatedMistake, Level, MistakeType, SessionKind, TranscriptTurn,
@@ -110,16 +110,18 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 export async function evaluateTranscript(
-  t: TranscriptTurn[], level: Level | null, kind: SessionKind, generate: Generate, budgetMs = 90_000,
+  t: TranscriptTurn[], level: Level | null, kind: SessionKind, generate: Generate, budgetMs = 150_000,
   onError: (message: string) => void = () => {},
 ): Promise<Evaluation | null> {
   const prompt = buildEvaluationPrompt(t, level, kind);
+  let lastErr = '';
   const run = async (): Promise<Evaluation | null> => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         return parseEvaluation(await generate(prompt));
       } catch (e) {
-        onError(e instanceof Error ? e.message : String(e)); // bir kez yeniden dene
+        lastErr = e instanceof Error ? e.message : String(e);
+        onError(lastErr); // bir kez yeniden dene
       }
     }
     return null;
@@ -127,28 +129,44 @@ export async function evaluateTranscript(
   try {
     return await withTimeout(run(), budgetMs);
   } catch (e) {
-    onError(e instanceof Error ? e.message : String(e));
+    const msg = e instanceof Error ? e.message : String(e);
+    onError(lastErr ? `${msg}; önceki deneme:\n${lastErr}` : msg);
     return null;
   }
 }
 
 export type TextCall = (model: string, prompt: string) => Promise<string>;
 
+/** Gemini 3 ve sonrası varsayılan olarak uzun düşünür; değerlendirme için kısa düşünmek yeterli ve çok daha hızlı. */
+export function textConfigFor(model: string): {
+  responseMimeType: string; responseJsonSchema: unknown; thinkingConfig?: { thinkingLevel: ThinkingLevel };
+} {
+  const v = Number(model.match(/gemini-(\d+)/)?.[1] ?? NaN);
+  const modern = /latest$/.test(model) || v >= 3;
+  return {
+    responseMimeType: 'application/json', responseJsonSchema: EVALUATION_SCHEMA,
+    ...(modern ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+  };
+}
+
 function sdkCall(apiKey: string): TextCall {
   const ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } });
   return async (model, prompt) => {
-    const res = await ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: { responseMimeType: 'application/json', responseJsonSchema: EVALUATION_SCHEMA },
-    });
-    return res.text ?? '';
+    const config = textConfigFor(model);
+    try {
+      return (await ai.models.generateContent({ model, contents: prompt, config })).text ?? '';
+    } catch (e) {
+      // Model düşünme ayarını tanımıyorsa ayarsız bir kez daha dene.
+      if (!config.thinkingConfig || !/thinking/i.test(String(e))) throw e;
+      const { thinkingConfig: _, ...plain } = config;
+      return (await ai.models.generateContent({ model, contents: prompt, config: plain })).text ?? '';
+    }
   };
 }
 
 /** Sırayla metin modellerini dener: önce anahtarın model listesinde bulunanlar, sonra sabit liste; ilk çalışanı hatırlar. */
 export function makeGeminiGenerate(
-  apiKey: string, models: string[] = TEXT_MODELS, call: TextCall = sdkCall(apiKey), callTimeoutMs = 40_000,
+  apiKey: string, models: string[] = TEXT_MODELS, call: TextCall = sdkCall(apiKey), callTimeoutMs = 60_000,
   discover: () => Promise<string[]> = async () => pickTextModels(await listModelsFn(apiKey)()),
 ): Generate {
   let chain: string[] | null = null;

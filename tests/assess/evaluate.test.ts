@@ -119,3 +119,24 @@ test('makeGeminiGenerate reports every model\'s error when all fail', async () =
   const gen = makeGeminiGenerate('k', ['a', 'b'], call, 1000, async () => { throw new Error('list failed'); });
   await expect(gen('p')).rejects.toThrow(/a: a gone[\s\S]*b: b gone/);
 });
+
+test('Gemini 3+ text models are asked to think briefly (faster evaluation); older ones are left alone', async () => {
+  const { textConfigFor } = await import('../../src/assess/evaluate');
+  expect(textConfigFor('gemini-3.8-flash').thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
+  expect(textConfigFor('gemini-flash-latest').thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
+  expect(textConfigFor('gemini-2.5-flash').thinkingConfig).toBeUndefined();
+  expect(textConfigFor('gemini-3.8-flash').responseMimeType).toBe('application/json');
+});
+
+test('when the overall budget runs out, the reported error keeps the earlier model errors', async () => {
+  vi.useFakeTimers();
+  try {
+    const errs: string[] = [];
+    let n = 0;
+    const generate = async () => { n++; if (n === 1) throw new Error('m1: timeout after 60000 ms'); return new Promise<string>(() => {}); };
+    const p = evaluateTranscript([{ role: 'user', text: 'hi', at: 0 }], 'A2', 'lesson', generate, 1000, (m) => errs.push(m));
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(await p).toBeNull();
+    expect(errs.at(-1)).toMatch(/timeout after 1000 ms[\s\S]*m1: timeout after 60000 ms/);
+  } finally { vi.useRealTimers(); }
+});

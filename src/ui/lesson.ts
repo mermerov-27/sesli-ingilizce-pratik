@@ -90,7 +90,7 @@ export function renderLesson(root: HTMLElement, d: LessonDeps): () => void {
     paused = false;
     stopTimers();
     releaseWakeLock();
-    status.textContent = 'Kaydediliyor ve değerlendiriliyor…';
+    status.textContent = 'Kaydediliyor ve değerlendiriliyor… Bu bir dakika kadar sürebilir.';
     mount(actions);
     try {
       const id = await ctrl.end();
