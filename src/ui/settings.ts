@@ -1,16 +1,30 @@
 import { h, mount } from './dom';
 
-export interface SettingsDeps { apiKey: string | null; onSave(key: string): void; navigate(hash: string): void; }
+export interface SettingsDeps {
+  apiKey: string | null;
+  /** Kaydeder ve bağlantıyı test eder; gösterilecek sonuç metnini dönebilir. */
+  onSave(key: string): void | Promise<string | void>;
+  onTest?(): Promise<string>;
+  navigate(hash: string): void;
+}
 
 export function renderSettings(root: HTMLElement, d: SettingsDeps): void {
   const input = h('input', { type: 'password', placeholder: 'API anahtarını yapıştır', autocomplete: 'off' });
+  const result = h('pre', { class: 'hint result' });
+  const run = async (p: void | Promise<string | void>) => {
+    result.textContent = 'Bağlantı test ediliyor…';
+    const t = await p;
+    result.textContent = t || '';
+  };
   mount(root,
     h('header', { class: 'top' }, h('button', { class: 'link', onclick: () => d.navigate('#/') }, '← Geri'), h('h1', {}, 'Ayarlar')),
     h('section', { class: 'card' },
       h('h3', {}, 'Gemini API anahtarı'),
       h('p', {}, d.apiKey ? `Kayıtlı anahtar: ••••${d.apiKey.slice(-4)}` : 'Henüz anahtar girilmedi.'),
       input,
-      h('button', { class: 'primary', onclick: () => { const k = input.value.trim(); if (k) d.onSave(k); } }, 'Kaydet'),
+      h('button', { class: 'primary', onclick: () => { const k = input.value.trim(); if (k) void run(d.onSave(k)); } }, 'Kaydet'),
+      d.apiKey && d.onTest && h('button', { class: 'secondary', onclick: () => void run(d.onTest!()) }, 'Bağlantıyı test et'),
+      result,
       h('p', { class: 'hint' }, 'Anahtar yalnızca bu telefonda saklanır.'),
     ),
     h('section', { class: 'card' },

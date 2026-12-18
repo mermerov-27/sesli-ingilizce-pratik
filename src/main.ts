@@ -3,7 +3,7 @@ import { streakDays } from './curriculum/progress';
 import { nextTopic, skipTopic } from './curriculum/topics';
 import { createLessonController, realDeps } from './lesson/controller';
 import { acceptLevelUp, declineLevelUp, overridePlacement, prepareFriend, prepareLesson } from './lesson/runLesson';
-import { discoverLiveModel } from './live/models';
+import { findWorkingLiveModel, type ProbeResult } from './live/probe';
 import {
   exportAll, getApiKey, getLiveModel, getProfile, importAll, listLessons, listMistakes,
   saveProfile, setApiKey, setLiveModel,
@@ -15,6 +15,7 @@ import { renderSettings } from './ui/settings';
 import { renderSummary } from './ui/summary';
 
 const root = document.getElementById('app')!;
+const formatProbe = (rs: ProbeResult[]) => rs.map((r) => `${r.model}: ${r.detail}`).join('\n');
 const navigate = (hash: string, replace = false) => {
   if (location.hash === hash) void route();
   else if (replace) { location.replace(hash); }
@@ -34,14 +35,18 @@ async function route(): Promise<void> {
   if (gen !== routeGen) return; // bu arada başka bir ekrana geçildi
 
   if (hash === '#/settings') {
+    const test = async (k: string): Promise<string> => {
+      const { model, results } = await findWorkingLiveModel(k);
+      if (model) {
+        await setLiveModel(model);
+        return `Bağlantı başarılı (${model}). Ana ekrana dönüp başlayabilirsin.`;
+      }
+      return `Hiçbir ses modeline bağlanılamadı. Teknik ayrıntı:\n${formatProbe(results)}`;
+    };
     renderSettings(root, {
       apiKey, navigate,
-      onSave: async (k) => {
-        await setApiKey(k);
-        const m = await discoverLiveModel(k);
-        if (m) await setLiveModel(m);
-        navigate('#/');
-      },
+      onSave: async (k) => { await setApiKey(k); return test(k); },
+      onTest: apiKey ? () => test(apiKey) : undefined,
     });
     return;
   }

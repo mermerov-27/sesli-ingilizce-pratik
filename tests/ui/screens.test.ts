@@ -252,3 +252,18 @@ test('lesson screen shows technical error details for diagnosis', async () => {
   c.fire.error(new LiveError('network', 'code 1011: Internal error occurred.'));
   await vi.waitFor(() => expect(r.textContent).toContain('code 1011: Internal error occurred.'));
 });
+
+test('settings shows the connection test result after saving', async () => {
+  const r = root();
+  renderSettings(r, { apiKey: null, onSave: async () => 'Bağlantı başarılı: gemini-3.8-live', navigate: vi.fn() });
+  (r.querySelector('input') as HTMLInputElement).value = 'k';
+  click(r, 'Kaydet');
+  await vi.waitFor(() => expect(r.textContent).toContain('Bağlantı başarılı: gemini-3.8-live'));
+});
+
+test('settings can re-run the connection test for a saved key', async () => {
+  const r = root(); const onTest = vi.fn(async () => 'Sonuç X');
+  renderSettings(r, { apiKey: 'abcd1234', onSave: vi.fn(), onTest, navigate: vi.fn() });
+  click(r, 'Bağlantıyı test et');
+  await vi.waitFor(() => expect(r.textContent).toContain('Sonuç X'));
+});
