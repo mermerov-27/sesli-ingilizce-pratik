@@ -8,12 +8,14 @@ const bar = (fraction: number) => {
 
 const HOW_TR = (lp: LevelProgress) =>
   `Her dersin sonunda konuşman 5 beceride puanlanır. Bu seviyede en az ${lp.lessonsNeeded} ders yaptığında ve `
-  + `son 3 dersin ortalaması hedefe ulaştığında sana ${lp.next}'e geçmeyi öneririm; sen onaylarsın. `
+  + `en iyi 3 dersinin ortalaması hedefe ulaştığında sana ${lp.next}'e geçmeyi öneririm; sen onaylarsın. `
+  + 'Fazladan ders yapmak puanını düşürmez. '
+  + `${lp.lessonsNeeded} dersi bitirdiysen puan hedefte olmasa da istersen ${lp.next}'e kendin geçebilirsin. `
   + 'Arkadaş sohbetleri seriye sayılır ama seviyeyi etkilemez. Hedefe yaklaşmak için: tam cümle kurmaya, '
   + 'geçmiş zamanı doğru kullanmaya ve sorulara biraz uzun cevap vermeye çalış.';
 
 /** "B1'e giden yol" kartı: ders sayısı, puanın hedefe yakınlığı ve kısa açıklama. */
-export function levelPathCard(lp: LevelProgress): HTMLElement {
+export function levelPathCard(lp: LevelProgress, onChoose?: () => void): HTMLElement {
   if (!lp.next) {
     return h('section', { class: 'card' }, h('h3', {}, 'Seviye yolu'),
       h('p', {}, `${lp.level}: uygulamadaki en üst seviyedesin. Derslerle pratik yapmaya devam et.`));
@@ -33,6 +35,10 @@ export function levelPathCard(lp: LevelProgress): HTMLElement {
       h('strong', {}, lp.recentAvg === null ? 'henüz ders yok' : `%${Math.round(Math.max(0, Math.min(1, scoreFrac)) * 100)}`)),
     bar(scoreFrac),
     lp.ready && h('p', {}, 'Hazırsın! Ana ekranda seviye atlamayı onaylayabilirsin.'),
+    lp.canChoose && onChoose && h('p', { class: 'hint' },
+      `${lp.lessonsNeeded} dersi tamamladın. Puanın henüz hedefte değil ama istersen ${lp.next}'e şimdi geçebilirsin; `
+      + 'zorlanırsan Ayarlar\'dan seviyeni yeniden belirleyebilirsin.'),
+    lp.canChoose && onChoose && h('button', { class: 'secondary', onclick: onChoose }, `${lp.next}'e geç`),
     howBtn, how,
   );
 }

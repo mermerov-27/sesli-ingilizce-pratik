@@ -6,8 +6,22 @@ import { h, mount } from './dom';
 export interface HomeDeps {
   profile: Profile; hasApiKey: boolean; todayTopic?: Topic; streak: number;
   navigate(hash: string): void; onSkip(topicId: string): void;
-  onAcceptLevelUp(): void; onDeclineLevelUp(): void;
+  onAcceptLevelUp(): void; onDeclineLevelUp(): void; onChooseLevelUp?(): void;
   levelPath?: LevelProgress | null;
+}
+
+/** Yanlışlıkla dokunmaya karşı iki adımlı "atla": önce sorar, ikinci dokunuşta atlar. */
+function skipButton(onSkip: () => void): HTMLElement {
+  let armed = false;
+  const btn = h('button', {
+    class: 'link',
+    onclick: () => {
+      if (armed) { onSkip(); return; }
+      armed = true;
+      btn.textContent = 'Emin misin? Atlamak için tekrar dokun (konu sonra yine gelir)';
+    },
+  }, 'Bu konuyu atla');
+  return btn;
 }
 
 export function renderHome(root: HTMLElement, d: HomeDeps): void {
@@ -45,12 +59,12 @@ export function renderHome(root: HTMLElement, d: HomeDeps): void {
     ),
     d.todayTopic && h('section', { class: 'card' },
       h('button', { class: 'primary big', onclick: () => d.navigate('#/lesson') }, `Bugünkü ders: ${d.todayTopic.titleTr}`),
-      h('button', { class: 'link', onclick: () => d.onSkip(d.todayTopic!.id) }, 'Bu konuyu atla'),
+      skipButton(() => d.onSkip(d.todayTopic!.id)),
     ),
     h('section', { class: 'card' },
       h('button', { class: 'friend big', onclick: () => d.navigate('#/friend') }, 'Arkadaşınla konuş'),
       h('p', { class: 'hint' }, 'Gün içinde ne yapıyorsan anlat; bir arkadaş gibi sohbet eder.'),
     ),
-    d.levelPath && levelPathCard(d.levelPath),
+    d.levelPath && levelPathCard(d.levelPath, d.onChooseLevelUp),
   );
 }

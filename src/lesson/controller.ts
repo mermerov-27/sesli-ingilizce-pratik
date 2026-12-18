@@ -39,7 +39,7 @@ export function realDeps(
 function systemPrompt(p: PreparedLesson | PreparedFriend, now: Date): string {
   if (p.kind === 'placement') return buildPlacementPrompt();
   if (p.kind === 'lesson') return buildLessonPrompt(p);
-  return buildFriendPrompt({ level: p.level, now, memoryNotes: p.memoryNotes });
+  return buildFriendPrompt({ level: p.level, now, memoryNotes: p.memoryNotes, recentOpenings: p.recentOpenings });
 }
 
 /** Mikrofonu, hoparlörü ve Gemini Live oturumunu bağlar; bitişte dersi kaydedip değerlendirir. */

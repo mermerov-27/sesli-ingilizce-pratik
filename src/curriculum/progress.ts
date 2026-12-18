@@ -17,14 +17,22 @@ function levelLessons(p: Profile, lessons: Lesson[]): Lesson[] {
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 }
 
+/**
+ * Seviye puanı: bu seviyedeki en iyi 3 dersin genel ortalaması. Ek ders yapmak puanı asla düşürmez
+ * (eskiden son 3 derse bakılıyordu; fazladan zayıf bir ders "hedefe yakınlığı" düşürüyordu).
+ */
+function bestScores(ls: Lesson[]): number[] {
+  return ls.map((l) => overall(l.evaluation!.scores)).sort((a, b) => b - a).slice(0, 3);
+}
+
 export function checkLevelUp(p: Profile, lessons: Lesson[]): Level | null {
   if (!p.level || p.level === 'B2') return null;
   const ls = levelLessons(p, lessons);
   if (ls.length < MIN_LESSONS_AT_LEVEL) return null;
-  const last = ls.slice(-3).map((l) => overall(l.evaluation!.scores));
+  const best = bestScores(ls);
   const cur = levelIndex(p.level);
-  const avg = last.reduce((a, b) => a + b, 0) / last.length;
-  if (avg >= cur + 0.75 && last.every((v) => v >= cur + 0.5)) return LEVELS[cur];
+  const avg = best.reduce((a, b) => a + b, 0) / best.length;
+  if (avg >= cur + 0.75 && best.every((v) => v >= cur + 0.5)) return LEVELS[cur];
   return null;
 }
 
@@ -49,11 +57,13 @@ export function streakDays(lessons: Lesson[], now: Date): number {
 export interface LevelProgress {
   level: Level; next: Level | null;
   lessonsDone: number; lessonsNeeded: number;
-  /** Son 3 dersin genel ortalaması (1=A1 … 5=C1+). */
+  /** En iyi 3 dersin genel ortalaması (1=A1 … 5=C1+); ek dersle düşmez. */
   recentAvg: number | null; target: number; minEach: number;
   /** Son 3 dersin beceri ortalamaları. */
   criteria: Scores | null;
   ready: boolean;
+  /** Ders sayısı tamam ama puan hedefte değil: kullanıcı isterse kendisi geçebilir. */
+  canChoose: boolean;
 }
 
 /** Bir sonraki seviyeye giden yol: ekranlarda gösterilir, kural checkLevelUp ile aynı. */
@@ -62,6 +72,8 @@ export function levelProgress(p: Profile, lessons: Lesson[]): LevelProgress | nu
   const cur = levelIndex(p.level);
   const ls = levelLessons(p, lessons);
   const last = ls.slice(-3).map((l) => l.evaluation!.scores);
+  const best = bestScores(ls);
+  const ready = checkLevelUp(p, lessons) !== null;
   let criteria: Scores | null = null;
   if (last.length) {
     criteria = Object.fromEntries(CRITERIA.map((c) => [c, last.reduce((a, s) => a + s[c], 0) / last.length])) as Scores;
@@ -69,8 +81,8 @@ export function levelProgress(p: Profile, lessons: Lesson[]): LevelProgress | nu
   return {
     level: p.level, next: p.level === 'B2' ? null : LEVELS[cur],
     lessonsDone: ls.length, lessonsNeeded: MIN_LESSONS_AT_LEVEL,
-    recentAvg: last.length ? last.reduce((a, s) => a + overall(s), 0) / last.length : null,
+    recentAvg: ls.length ? best.reduce((a, b) => a + b, 0) / best.length : null,
     target: cur + 0.75, minEach: cur + 0.5, criteria,
-    ready: checkLevelUp(p, lessons) !== null,
+    ready, canChoose: !ready && p.level !== 'B2' && ls.length >= MIN_LESSONS_AT_LEVEL,
   };
 }
